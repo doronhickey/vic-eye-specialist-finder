@@ -137,7 +137,7 @@ legend{font-weight:600;font-size:.85rem}
         <span class="mini" style="white-space:nowrap">within</span>
         <select id="radius" aria-label="Distance in kilometres" style="width:auto"><option value="5">5</option><option value="10">10</option><option value="15" selected>15</option><option value="25">25</option><option value="40">40</option><option value="75">75</option><option value="150">150</option><option value="0">Any</option></select><span id="kmlabel" class="mini">km</span>
       </div>
-      <p class="hint">Privacy: as you type, the text is sent to public OpenStreetMap-based address services (Photon and Nominatim) to suggest and locate places. A suburb or postcode is enough – please avoid typing the patient's name or full street address.</p>
+      <p class="hint">Privacy: the text you type is sent to online address services (Geoapify for suggestions, OpenStreetMap Nominatim for locating). A suburb or postcode is enough – please avoid typing the patient's name or full street address.</p>
     </div>
         <fieldset>
       <legend>Sub-specialty</legend>
@@ -582,6 +582,7 @@ const CONFIG = {
   // Search is biased towards this box (west, south, east, north) – Victoria
   geocodeBox: [140.9, -39.3, 150.1, -33.9],
   feedbackEmail: "corrections@gnat.33mail.com",   // e.g. "corrections@yourdomain.com" – "Suggest a correction" opens the user's email program addressed here
+  suggestKey: "",       // Geoapify API key (free tier) – switches on address suggestions as you type; restrict the key to your site address in the Geoapify dashboard
   emailEndpoint: "",   // URL of your deployed email service (see README, server/send-email.mjs). Blank = "Email to patient" opens the user's mail app
   turnstileSiteKey: "", // optional Cloudflare Turnstile site key (free CAPTCHA) – use with TURNSTILE_SECRET on the service
   feedbackUrl: "",     // or a link to a Google Form / Typeform etc. (used if no email is set)
@@ -676,26 +677,25 @@ function initAddressSuggest() {
   const inp = $("#addr"), ul = $("#addrsug"); let items = [], on = -1, timer = 0, seq = 0;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const close = () => { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); on = -1; };
-  function label(p) {
-    const a = p.housenumber && p.street ? p.housenumber + " " + p.street : (p.name || p.street || "");
-    const sub = p.suburb || p.district || p.locality || p.city || "";
-    const city = p.city && p.city !== sub ? p.city : "";
-    return { main: a, rest: [sub, city, p.postcode].filter(Boolean).join(" ") };
-  }
   function paint() {
     ul.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === on ? "on" : ""}"><b>${esc(it.main)}</b> <span class="mini">${esc(it.rest)}</span></li>`).join("");
     ul.hidden = !items.length; inp.setAttribute("aria-expanded", String(!!items.length));
   }
   async function fetchSug(q) {
-    const my = ++seq, b = CONFIG.geocodeBox;
+    const key = CONFIG.suggestKey; if (!key) return;       // suggestions switch on once a Geoapify key is set in CONFIG
+    const my = ++seq;
     try {
-      const url = `https://photon.komoot.io/api/?lang=en&limit=8&q=${encodeURIComponent(q)}&bbox=${b[0]},${b[1]},${b[2]},${b[3]}`;
+      const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&lang=en&limit=10&format=json` +
+        `&filter=countrycode:au&bias=proximity:144.96,-37.81&apiKey=${encodeURIComponent(key)}`;
       const j = await (await fetch(url)).json();
       if (my !== seq) return;                              // a newer keystroke superseded this one
       const seen = new Set();
-      items = (j.features || []).filter(f => f.properties && f.properties.countrycode === "AU" && /victoria/i.test(f.properties.state || "")).map(f => {
-        const p = f.properties, l = label(p); return { ...l, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], p };
-      }).filter(it => { const k = it.main + "|" + it.rest; if (seen.has(k) || !it.main) return false; seen.add(k); return true; }).slice(0, 6);
+      items = (j.results || []).filter(p => p.country_code === "au" && /victoria/i.test(p.state || "")).map(p => {
+        const main = p.housenumber && p.street ? p.housenumber + " " + p.street : (p.street || p.suburb || p.city || p.name || "");
+        const sub = p.suburb || p.district || p.city || "";
+        const city = p.city && p.city !== sub ? p.city : "";
+        return { main, rest: [main === sub ? "" : sub, city, p.postcode].filter(Boolean).join(" "), lat: p.lat, lng: p.lon };
+      }).filter(it => { const k = it.main + "|" + it.rest; if (seen.has(k) || !it.main || it.lat == null) return false; seen.add(k); return true; }).slice(0, 6);
       on = -1; paint();
     } catch (e) { items = []; close(); }                    // suggestions are optional: fail quietly, Search still works
   }
