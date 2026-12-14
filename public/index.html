@@ -756,7 +756,7 @@ function readUrl() {
 /* ----------------------------- geocode ----------------------------- */
 async function search() {
   const q = $("#addr").value.trim(); lastQ = q;
-  if (!q) { if (F.doc) { refresh(true); return; } return setStatus("Please enter a suburb, postcode or address.", true); }
+  if (!q) { if (F.doc || F.subs.size || F.langs.size) { refresh(true); return; } return setStatus("Please enter a suburb, postcode or address.", true); }
   $("#go").disabled = true; setStatus("Locating…");
   try {
     const b = CONFIG.geocodeBox;
@@ -797,14 +797,14 @@ function compute() {
 }
 
 function refresh(fit) {
-  if (!patient && !F.doc) { markerLayer.clearLayers(); if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; } $("#results").replaceChildren(); setStatus(""); return; }
+  if (!patient && !F.doc && !F.subs.size && !F.langs.size) { markerLayer.clearLayers(); if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; } $("#results").replaceChildren(); setStatus(""); return; }
   const list = compute();
   drawMap(list, fit);
   drawList(list);
   const n = list.reduce((a, g) => a + g.doctors.length, 0);
   const dd = F.doc && DATA.doctors.find(d => d.id === F.doc);
   setStatus(dd ? `${dd.name} – ${list.length} location${list.length === 1 ? "" : "s"}${patient ? " (nearest first)" : ""}` : list.length
-    ? `${n} doctor${n === 1 ? "" : "s"} at ${list.length} location${list.length === 1 ? "" : "s"} near ${patient.label}`
+    ? `${n} doctor${n === 1 ? "" : "s"} at ${list.length} location${list.length === 1 ? "" : "s"}${patient ? ` near ${patient.label}` : " across Victoria"}`
     : "No matches. Try a larger distance or fewer filters.");
 }
 
