@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpecScout – find a specialist near your patient</title>
+<meta name="description" content="Enter a patient's suburb or address and find private specialists nearby, filtered by sub-specialty, language and gender.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1b2430; --muted:#5b6675; --line:#dfe3e9;
+  --brand:#0b7a75; --brand-ink:#ffffff; --accent:#e8f4f3; --warn:#9a5b00; --warn-bg:#fff4e0;
+  --chip:#eef1f5;--grey:#e9ecf0; --chip-on:#0b7a75; --shadow:0 1px 3px rgba(0,0,0,.12);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#12171d; --panel:#1b222b; --ink:#e8edf3; --muted:#9aa6b5; --line:#303a47;
+    --brand:#38b2ac; --brand-ink:#08201f; --accent:#17302f; --warn:#f0b35a; --warn-bg:#33290f;
+    --chip:#27303b;--grey:#232b35; --chip-on:#38b2ac; --shadow:0 1px 3px rgba(0,0,0,.5);}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+header{display:flex;align-items:baseline;gap:.75rem;padding:.6rem 1rem;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:1.15rem;margin:0}
+header h1 span{color:var(--brand)}
+header .tagline{color:var(--muted);font-size:.85rem}
+main{flex:1;display:grid;grid-template-columns:400px 1fr;min-height:0}
+#side{overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:1rem;display:flex;flex-direction:column;gap:1rem}
+#map{min-height:0;height:100%}
+label.t{display:block;font-weight:600;font-size:.85rem;margin-bottom:.3rem}
+.row{display:flex;gap:.5rem}
+input[type=text],select{width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer}
+.go{background:var(--brand);color:var(--brand-ink);border:0;border-radius:8px;padding:.55rem .9rem;font-weight:600}
+.go:disabled{opacity:.6}
+.hint{color:var(--muted);font-size:.78rem;margin:.3rem 0 0}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem;margin:0}
+legend{font-weight:600;font-size:.85rem;padding:0 .3rem}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.chip{border:1px solid transparent;background:var(--chip);color:var(--ink);border-radius:999px;padding:.2rem .65rem;font-size:.82rem}
+.chip[aria-pressed=true]{background:var(--chip-on);color:var(--brand-ink)}
+.grp{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:.5rem 0 .25rem}
+.grp:first-child{margin-top:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{background:var(--bg);color:var(--ink);border:0;padding:.35rem .8rem;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--chip-on);color:var(--brand-ink)}
+.mini{font-size:.8rem;color:var(--muted)}
+.linkbtn{background:none;border:0;color:var(--brand);padding:0;text-decoration:underline}
+#status{font-size:.9rem}
+#status.err{color:#c0392b}
+.card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg);cursor:pointer}
+.card:hover,.card.active{border-color:var(--brand);box-shadow:var(--shadow)}
+.card h3{margin:0 0 .15rem;font-size:.98rem;display:flex;gap:.5rem;align-items:center}
+.num{background:var(--brand);color:var(--brand-ink);border-radius:50%;min-width:1.5rem;height:1.5rem;display:inline-flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700}
+.dist{margin-left:auto;font-weight:600;color:var(--brand);white-space:nowrap}
+.addr{color:var(--muted);font-size:.84rem}
+.docs{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:.4rem}
+.docs li{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4rem .55rem}
+.dn{font-weight:600}
+.meta{font-size:.78rem;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.25rem}
+.tag{font-size:.72rem;background:var(--chip);border-radius:4px;padding:.05rem .4rem}
+.tag.hit{background:var(--accent);color:var(--brand);font-weight:600}
+.note{font-size:.76rem;color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:.15rem .45rem;margin-top:.3rem;display:inline-block}
+.links{display:flex;gap:.9rem;flex-wrap:wrap;margin-top:.45rem;font-size:.84rem}
+.links a{color:var(--brand)}
+footer{font-size:.74rem;color:var(--muted);padding:.4rem 1rem;background:var(--panel);border-top:1px solid var(--line)}
+.pin{background:var(--brand);color:var(--brand-ink);border:2px solid #fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pin.me{background:#d64545;color:#fff;font-size:14px}
+.leaflet-popup-content{font:13px/1.35 system-ui,sans-serif;color:#1b2430}
+@media (max-width:820px){
+  main{grid-template-columns:1fr;grid-template-rows:42vh 1fr}
+  #map{order:-1}
+  #side{border-right:0;border-top:1px solid var(--line)}
+  header .tagline{display:none}
+}
+.sswrap{position:relative}
+.sswrap ul{position:absolute;z-index:1000;left:0;right:0;margin:2px 0 0;padding:0;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25);max-height:240px;overflow:auto}
+.sswrap li{padding:.45rem .65rem;cursor:pointer}.sswrap li.on,.sswrap li:hover{background:var(--chip)}
+.chip.sel{background:var(--chip-on,var(--brand));color:var(--brand-ink,var(--on))}
+.mini{font-size:.78rem;color:var(--muted)}
+.pick{display:flex;gap:.4rem;align-items:center;font-size:.78rem;color:var(--muted);margin-top:.3rem;cursor:pointer}
+#tray{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:.5rem;background:var(--panel);border:1px solid var(--brand);border-radius:10px;padding:.5rem .7rem;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
+#tray[hidden],#ho[hidden]{display:none}
+#ho{position:fixed;inset:0;z-index:5000;background:#e9ecef;overflow:auto;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+#hobar{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--panel);color:var(--ink);padding:.6rem 1rem;border-bottom:1px solid var(--line)}
+#hobar textarea,#hobar input[type=text]{flex:1 1 220px;padding:.4rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+#hobar button{padding:.45rem .8rem}
+#hosheet{background:#fff;max-width:800px;margin:1rem auto;padding:1.5rem;box-shadow:0 2px 12px rgba(0,0,0,.2)}
+@media print{html,body{height:auto!important;display:block!important;background:#fff!important}body>*:not(#ho){display:none!important}#ho{position:static!important;overflow:visible;background:#fff}#hobar,#hoemailbox{display:none!important}#hosheet{box-shadow:none;margin:0;padding:0;max-width:none}}
+.linkbtn{background:none;border:0;color:var(--brand);text-decoration:underline;padding:0}
+#kmlabel{color:var(--muted)}.card{padding:.55rem .7rem}
+.ch{display:flex;align-items:center;gap:.5rem}.cn{font-weight:600}.ch .d{margin-left:auto;color:var(--brand);font-weight:600;white-space:nowrap}
+.cl{display:flex;flex-wrap:wrap;gap:.2rem .8rem;align-items:center;font-size:.82rem;margin:.15rem 0 .1rem 2rem;color:var(--muted)}.cl a{color:var(--brand)}
+.sb{color:var(--muted)}
+.more{font-size:.8rem;color:var(--muted);margin:.25rem 0 .2rem 2rem;display:flex;flex-direction:column;gap:.15rem}.more[hidden]{display:none}
+.doc{margin:.2rem 0 0 2rem;padding:.2rem 0;border-top:1px solid var(--line)}
+.dr{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}.pk{display:flex;align-items:center;gap:.4rem;cursor:pointer}.hits{display:flex;flex-wrap:wrap;gap:.2rem}
+.warn{color:var(--warn);cursor:help}
+.tg{margin-left:auto;background:none;border:0;color:var(--brand);cursor:pointer;font-size:.8rem;padding:.1rem .3rem}
+.cl .tg{margin-left:0}.tg[aria-expanded=true]{font-weight:700}
+.tag.hit{background:var(--accent,var(--chip));color:var(--brand);font-weight:600}
+.card[hidden]{display:none}.showmore{width:100%;padding:.55rem;border:1px dashed var(--brand);background:none;color:var(--brand);border-radius:10px;cursor:pointer;font:inherit}
+.dp{font-size:.8rem;margin-left:auto;white-space:nowrap}
+.rl{font-weight:400;color:var(--muted);font-size:.8rem}#fb{position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:1rem}#fb[hidden]{display:none}
+#fbbox{background:var(--panel);color:var(--ink);border-radius:12px;padding:1rem 1.1rem;width:100%;max-width:480px;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:.55rem}
+#fbbox h2{margin:0;font-size:1.05rem}#fbbox label{display:flex;flex-direction:column;gap:.2rem;font-size:.82rem;font-weight:600}
+#fbbox input,#fbbox textarea{padding:.45rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400}
+.opt{font-weight:400;color:var(--muted)}
+header .linkbtn{margin-left:auto}
+#hoemailbox{background:var(--panel);color:var(--ink);padding:.7rem 1rem;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:.5rem;max-width:620px}#hoemailbox[hidden]{display:none}
+#hoemailbox label{display:flex;flex-direction:column;gap:.2rem;font-size:.82rem;font-weight:600}#hoemailbox label.chk{flex-direction:row;align-items:center;gap:.5rem;font-weight:400}
+#hoemailbox input[type=email]{padding:.45rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400}
+details>summary{list-style:none;display:flex;align-items:center;gap:.4rem;cursor:pointer}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"\25B8";font-size:1.35rem;line-height:1;color:var(--brand)}
+details[open]>summary::before{content:"\25BE"}
+.docbox{background:var(--grey);border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem}
+.t{font-weight:600;font-size:.85rem}
+legend{font-weight:600;font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="siteName">Spec<span>Scout</span></h1>
+  <span class="tagline" id="tagline">Find a private specialist near your patient</span>
+  <button class="linkbtn" type="button" data-fb="">Suggest a correction</button>
+</header>
+
+<main>
+  <section id="side" aria-label="Search and filters">
+    <div>
+      <label class="t" for="addr">Patient's location</label>
+      <div class="row" style="align-items:center;flex-wrap:nowrap">
+        <div class="sswrap" style="flex:1;min-width:0"><input id="addr" type="text" placeholder="Suburb, postcode or address" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="addrsug" aria-autocomplete="list" style="width:100%;box-sizing:border-box"><ul id="addrsug" role="listbox" hidden></ul></div>
+        <span class="mini" style="white-space:nowrap">within</span>
+        <select id="radius" aria-label="Distance in kilometres" style="width:auto"><option value="5">5</option><option value="10">10</option><option value="15" selected>15</option><option value="25">25</option><option value="40">40</option><option value="75">75</option><option value="150">150</option><option value="0">Any</option></select><span id="kmlabel" class="mini">km</span>
+      </div>
+      <p class="hint">Privacy: the text you type is sent to online address services (Geoapify for suggestions, OpenStreetMap Nominatim for locating). A suburb or postcode is enough – please avoid typing the patient's name or full street address.</p>
+    </div>
+        <fieldset>
+      <legend>Sub-specialty</legend>
+      <div class="sswrap">
+        <input id="subq" type="text" placeholder="Type a condition or sub-specialty – e.g. AMD, squint, dry eye, kids" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="subsug">
+        <ul id="subsug" role="listbox" hidden></ul>
+      </div>
+      <div id="subhint" class="mini" style="margin-top:.25rem"></div>
+      <div class="chips" id="subsel" style="margin-top:.3rem"></div>
+      <details style="margin-top:.5rem"><summary class="mini" style="cursor:pointer">Browse all sub-specialties</summary><div id="subbrowse"></div></details>
+      <div class="row" style="margin-top:.6rem;align-items:center;justify-content:space-between">
+        <span class="mini">Doctor must offer:</span>
+        <div class="seg" id="mode">
+          <button data-v="any" aria-pressed="true">Any selected</button>
+          <button data-v="all" aria-pressed="false">All selected</button>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Language spoken (besides English)</legend>
+      <div class="sswrap">
+        <input id="langq" type="text" placeholder="Type a language – e.g. Mandarin, Greek, Vietnamese" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="langsug">
+        <ul id="langsug" role="listbox" hidden></ul>
+      </div>
+      <div id="langhint" class="mini" style="margin-top:.25rem"></div>
+      <div class="chips" id="langsel" style="margin-top:.3rem"></div>
+      <details style="margin-top:.5rem"><summary class="mini" style="cursor:pointer">Browse all languages</summary><div id="langbrowse"></div></details>
+    </fieldset>
+
+    <div class="row" style="align-items:center;gap:.6rem;flex-wrap:wrap"><label class="t" style="margin:0;font-weight:600;font-size:.85rem">Doctor's gender</label><div class="seg" id="gender"><button data-v="" aria-pressed="true">Any</button><button data-v="F" aria-pressed="false">Female</button><button data-v="M" aria-pressed="false">Male</button></div></div>
+    <label class="mini" style="display:flex;gap:.5rem;align-items:flex-start;cursor:pointer">
+      <input type="checkbox" id="unk" style="margin-top:.2rem">
+      <span>Also show doctors whose sub-specialties, gender or languages haven't been recorded yet (newly added – details to be confirmed)</span>
+    </label>
+
+    <div class="docbox">
+      <label class="t" for="docq">Find a doctor by name <span class="opt">(optional)</span></label>
+      <div class="sswrap"><input id="docq" type="text" placeholder="Only if you want one particular doctor – e.g. Chong, Hickey…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="docsug"><ul id="docsug" role="listbox" hidden></ul></div>
+      <div id="docsel" class="chips" style="margin-top:.3rem"></div><div id="dochint" class="mini">Leave blank to search by location and filters.</div>
+    </div>
+        <div class="row" style="gap:.5rem;align-items:center"><button class="go" id="go" type="button" style="flex:1">Search</button><button id="reset" type="button" style="padding:.4rem .75rem;font-size:.85rem">Reset</button></div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="results" style="display:flex;flex-direction:column;gap:.6rem"></div>
+    <div id="tray" hidden><span id="traycount"></span><span class="row"><button class="go" id="trayopen" type="button">Handout / email</button><button class="linkbtn" id="trayclear" type="button">Clear</button></span></div>
+  </section>
+
+  <div id="map" role="region" aria-label="Map of matching clinics"></div>
+</main>
+
+<footer id="foot">Information compiled from practice websites – always confirm details, referral requirements and availability with the practice.</footer>
+
+
+<div id="fb" hidden role="dialog" aria-label="Suggest a correction"><div id="fbbox">
+  <h2>Suggest a correction</h2>
+  <p class="mini">Tell us what is wrong or out of date. Please do not include any patient details.</p>
+  <label>Practice <input id="fbprac" type="text"></label>
+  <label>Doctor(s) <input id="fbdoc" type="text"></label>
+  <label>What needs to change <textarea id="fbwhat" rows="4" placeholder="e.g. Dr X no longer works here / has moved to … / new phone number …"></textarea></label>
+  <label>Where can we check this? (website link, optional) <input id="fbsrc" type="text"></label>
+  <label>Your email, if you would like a reply (optional) <input id="fbmail" type="text"></label>
+  <div class="row"><button class="go" id="fbsend" type="button">Send</button><button id="fbcopy" type="button">Copy text</button><button id="fbclose" type="button">Cancel</button></div>
+  <div id="fbmsg" class="mini" aria-live="polite" style="margin-top:.4rem"></div>
+</div></div>
+<div id="ho" hidden role="dialog" aria-label="Patient handout">
+  <div id="hobar">
+    <textarea id="honote" rows="2" placeholder="Optional note to the patient…"></textarea>
+    <input id="hofrom" type="text" placeholder="From (your name / practice)">
+    <label><input type="checkbox" id="hophoto" checked> Photos</label>
+    <button class="go" id="hoprint" type="button">Print</button>
+    <button id="hoemail" type="button">Email to patient</button>
+    <button id="hocopy" type="button">Copy for email</button>
+    <button id="hoclose" type="button">Close</button>
+    <span id="homsg" class="mini" aria-live="polite"></span>
+  </div>
+  <div id="hoemailbox" hidden>
+    <label>Patient's email address <input id="hoto" type="email" autocomplete="off" placeholder="patient@example.com"></label>
+    <label class="chk"><input type="checkbox" id="hoconsent"> The patient has agreed to receive this information by email</label>
+    <div id="hots"></div>
+    <div class="row"><button class="go" id="hosend" type="button">Send email</button><button id="hocancel" type="button">Cancel</button></div>
+    <p class="mini">Sent from a no-reply address (replies are not monitored). The patient's email address is used only to send this message and is not stored. Please don't put the patient's name or clinical details in the note.</p>
+  </div>
+  <div id="hosheet"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data/data.js"></script>
+<script>
+"use strict";
+/* ===== "Suggest a correction" dialog: email, form link, or copy-to-clipboard ===== */
+function initFeedback(DATA, cfg){
+  const $ = s => document.querySelector(s), box = $("#fb");
+  const val = id => $("#"+id).value.trim();
+  const compose = () => ["SpecScout – suggested correction", "Practice: "+val("fbprac"), "Doctor(s): "+val("fbdoc"), "What needs to change: "+val("fbwhat"),
+    "Where this can be checked: "+val("fbsrc"), "Reply to: "+val("fbmail"), "Data version: "+DATA.generated].join("\n");
+  function open(pre){ ["fbprac","fbdoc","fbwhat","fbsrc","fbmail"].forEach(i => $("#"+i).value = ""); $("#fbprac").value = (pre && pre.practice) || ""; $("#fbmsg").textContent = ""; box.hidden = false; $("#fbwhat").focus(); }
+  const close = () => { box.hidden = true; };
+  async function copy(){ try { await navigator.clipboard.writeText(compose()); return true; } catch(e){ return false; } }
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-fb]"); if(!b) return;
+    const c = DATA.clinics.find(x => x.id === b.dataset.fb); open({practice: c ? c.name : ""});
+  });
+  $("#fbclose").onclick = close;
+  box.addEventListener("click", e => { if(e.target === box) close(); });
+  document.addEventListener("keydown", e => { if(e.key === "Escape" && !box.hidden) close(); });
+  $("#fbcopy").onclick = async () => { $("#fbmsg").textContent = (await copy()) ? "Copied – paste it into an email or message." : "Couldn't copy automatically – please select and copy the text manually."; };
+  $("#fbsend").onclick = async () => {
+    if(!val("fbwhat")){ $("#fbmsg").textContent = "Please describe what needs to change."; return; }
+    if(cfg.email){ location.href = "mailto:" + cfg.email + "?subject=" + encodeURIComponent("SpecScout correction: " + (val("fbprac") || "general")) + "&body=" + encodeURIComponent(compose()); $("#fbmsg").textContent = "Opening your email program…"; }
+    else if(cfg.url){ await copy(); window.open(cfg.url, "_blank", "noopener"); $("#fbmsg").textContent = "Your text is copied – paste it into the form that just opened."; }
+    else { $("#fbmsg").textContent = (await copy()) ? "No feedback address is set up on this copy of the site yet, so your text has been copied – please send it to the site owner." : "No feedback address is set up yet – please copy the text and send it to the site owner."; }
+  };
+}
+
+/* ===== Compact result cards: practice header + one line per doctor; details behind small arrows ===== */
+let _sig = "", _shown = 8;
+const PAGE = 8;
+function cardsHtml(list, ctx){
+  if (ctx.sig !== _sig) { _sig = ctx.sig; _shown = PAGE; }
+  const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const {F, lab, act} = ctx;
+  const sub = c => c.suburb || ((c.address||"").match(/([A-Za-z' .-]+?)\s*,?\s*(?:VIC|Vic|Victoria)\b/)||[])[1] || "";
+  const tel = p => "tel:" + String(p).replace(/[^\d+]/g,"");
+  const stale = d => !d || (Date.now() - new Date(d).getTime()) > 365*864e5;
+  const chk = d => d ? new Date(d).toLocaleDateString("en-AU",{month:"short",year:"numeric"}) : "";
+  return list.map((g,i) => { const c = g.c;
+    const links = [c.phone ? `<a href="${esc(tel(c.phone))}">📞 ${esc(c.phone)}</a>` : "", c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">Website</a>` : "",
+      `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>`].filter(Boolean).join("");
+    const more = [`<div>${esc(c.address)}</div>`, c.hours ? `<div>Hours: ${esc(c.hours)}</div>` : "",
+      stale(c.verified) ? `<div class="note">${c.verified ? "Details last checked " + chk(c.verified) + " – may be out of date" : "Details not yet checked with the practice"}</div>` : "",
+      c.precision==="suburb" ? `<div class="note">Map pin is approximate (suburb level)</div>` : "",
+      `<div><button type="button" class="linkbtn" data-fb="${c.id}">Suggest a correction for this practice</button></div>`].join("");
+    const docs = g.docs.slice().sort((a,b) => a.d.name.localeCompare(b.d.name)).map(({d,u,p}) => {
+      const hits = d.subspecialties.filter(s => F.subs.has(s)).map(s => `<span class="tag hit">${esc(lab(s))}</span>`).join("") + d.languages.filter(l => F.langs.has(l)).map(l => `<span class="tag hit">${esc(l)}</span>`).join("");
+      const warn = (u || !d.subspecialties.length) ? `<span class="warn" title="${u?"Location unconfirmed":"Details not yet recorded"}">⚠</span>` : "";
+      const detail = [d.role ? `<div><b>Role:</b> ${esc(d.role)}</div>` : "", d.subspecialties.length ? `<div><b>Interests:</b> ${d.subspecialties.map(s=>esc(lab(s))).join(", ")}</div>` : `<div class="note">Sub-specialties not yet recorded</div>`,
+        d.languages.length ? `<div><b>Also speaks:</b> ${d.languages.map(esc).join(", ")}</div>` : "", p ? `<div><b>Direct phone:</b> ${esc(p)}</div>` : "",
+        u ? `<div class="note">Not confirmed which location – check with the practice</div>` : ""].join("");
+      return `<div class="doc exp"><div class="dr"><label class="pk"><input type="checkbox" data-pk="${d.id}|${c.id}"${PK.has(d.id+"|"+c.id)?" checked":""} aria-label="Add ${esc(d.name)} to patient handout" title="Add to patient handout"><b>${esc(d.name)}</b>${d.role?`<span class="rl" title="${esc(d.role)}">· ${esc(d.role.split(" (")[0])}</span>`:""}</label>${warn}<span class="hits">${hits}</span>${p && p!==c.phone ? `<a class="dp" href="${esc(tel(p))}">📞 ${esc(p)}</a>` : ""}<button type="button" class="tg" data-tg aria-expanded="false" aria-label="More about ${esc(d.name)}">▾</button></div><div class="more" hidden>${detail}</div></div>`; }).join("");
+    return `<div class="card${act===c.id?" act":""}${i>=_shown?" xtra":""}" data-id="${c.id}"${i>=_shown?" hidden":""}><div class="exp"><div class="ch"><span class="n">${i+1}</span><span class="cn">${esc(c.name)}</span><span class="d">${g.km==null?"":g.km.toFixed(1)+" km"}</span></div>
+      <div class="cl"><span class="sb">${esc(sub(c))}</span>${links}<button type="button" class="tg" data-tg aria-expanded="false" aria-label="Practice details">Details ▾</button></div><div class="more" hidden>${more}</div></div>${docs}</div>`;
+  }).join("") + (list.length > _shown ? `<button type="button" id="showmore" class="showmore">Show ${Math.min(PAGE, list.length - _shown)} more practices (${list.length - _shown} remaining)</button>` : "");
+}
+function revealCard(id){            // make a hidden card visible (e.g. when its map pin is clicked)
+  const cards = [...document.querySelectorAll(".card")]; const i = cards.findIndex(c => c.dataset.id === id);
+  if (i >= _shown) { _shown = i + 1; cards.slice(0, _shown).forEach(c => { c.hidden = false; c.classList.remove("xtra"); }); updateMore(cards.length); }
+}
+function updateMore(total){
+  const b = document.getElementById("showmore"); if (!b) return;
+  if (total <= _shown) b.remove(); else b.textContent = `Show ${Math.min(PAGE, total - _shown)} more practices (${total - _shown} remaining)`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("#showmore"); if (!b) return;
+  const cards = [...document.querySelectorAll(".card")]; _shown += PAGE;
+  cards.slice(0, _shown).forEach(c => { c.hidden = false; c.classList.remove("xtra"); }); updateMore(cards.length);
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-tg]"); if(!b) return;
+  const m = b.closest(".exp").querySelector(":scope > .more"); if(!m) return;
+  m.hidden = !m.hidden; b.setAttribute("aria-expanded", String(!m.hidden));
+});
+
+/* ===== Find a doctor by name: shows every practice location for that doctor ===== */
+function initDoctorSearch(DATA, F, onChange){
+  const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const C = Object.fromEntries(DATA.clinics.map(c => [c.id, c]));
+  const nz = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();
+  const people = DATA.doctors.map(d => { const key = nz(d.name.replace(/^(Dr|A\/Prof|Prof|Associate Professor|Professor)\s+/,"")); return {d, key, toks:key.split(" ")}; });
+  const lev = (a,b) => { const r=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){let p=r[0];r[0]=i;for(let j=1;j<=b.length;j++){const t=r[j];r[j]=Math.min(r[j]+1,r[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}} return r[b.length] };
+  function rank(text){
+    const q = nz(text); if(q.length < 2) return []; const qt = q.split(" ");
+    return people.map(p => { let s = 0;
+      if(p.key===q) s=100; else if(p.toks.includes(q)) s=92; else if(p.key.startsWith(q)) s=90; else if(p.toks.includes(q)) s=88; else if(p.toks.some(t => t.startsWith(q))) s=85; else if(p.key.includes(q)) s=75;
+      else if(qt.every(t => p.toks.some(u => u.startsWith(t) || (t.length>=4 && lev(t,u) <= (t.length>6?2:1))))) s=65;   // any word order, small typos
+      return {d:p.d, s, k:p.key}; }).filter(x => x.s >= 65).sort((a,b) => b.s-a.s || a.k.localeCompare(b.k)).slice(0,8).map(x => x.d);
+  }
+  const input=$("#docq"), box=$("#docsug"), sel=$("#docsel"), hint=$("#dochint"); let cur=[], on=-1;
+  const byId = id => DATA.doctors.find(d => d.id === id);
+  function render(){
+    const d = F.doc && byId(F.doc);
+    sel.innerHTML = d ? `<button type="button" class="chip sel" aria-label="Clear doctor">${esc(d.name)} ✕</button>` : "";
+    hint.textContent = d ? `Showing all ${d.sites.length} practice location${d.sites.length===1?"":"s"}. Other filters are paused – click the name to clear.` : "";
+  }
+  function show(){
+    box.innerHTML = cur.map((d,i) => `<li role="option" data-i="${i}" class="${i===on?"on":""}">${esc(d.name)} <span class="mini">· ${esc(C[d.sites[0].clinic].name)}${d.sites.length>1?" +"+(d.sites.length-1)+" more":""}</span></li>`).join("");
+    box.hidden = !cur.length; input.setAttribute("aria-expanded", String(!!cur.length));
+  }
+  function choose(d){ F.doc = d.id; input.value=""; cur=[]; on=-1; show(); render(); onChange(); }
+  sel.addEventListener("click", () => { F.doc = null; render(); onChange(); });
+  input.addEventListener("input", () => { cur = rank(input.value); on = cur.length?0:-1; show(); hint.textContent = (input.value.trim().length>1 && !cur.length) ? "No doctor with that name in the database." : (F.doc ? hint.textContent : ""); });
+  input.addEventListener("keydown", e => {
+    if(e.key==="ArrowDown"&&cur.length){e.preventDefault();on=(on+1)%cur.length;show()}
+    else if(e.key==="ArrowUp"&&cur.length){e.preventDefault();on=(on-1+cur.length)%cur.length;show()}
+    else if(e.key==="Escape"){cur=[];show()}
+    else if(e.key==="Enter"&&on>=0){e.preventDefault();choose(cur[on])}
+  });
+  box.addEventListener("mousedown", e => { const li=e.target.closest("li"); if(li){e.preventDefault(); choose(cur[+li.dataset.i]);} });
+  input.addEventListener("blur", () => { cur=[]; show(); });
+  render();
+  return {render};
+}
+
+/* ===== Type-ahead with synonyms + typo tolerance (used for sub-specialties and languages) ===== */
+const SYN = {
+ "Retinal detachment":["detached retina","retinal tear","vitrectomy","vitreoretinal","vitreo retinal","vr surgery","floaters","flashes","epiretinal membrane","erm","macular hole","retinal surgery"],
+ "Intravitreal injections":["intravitreal","intravitreal injection","intravitreal injections","injections","eye injections","injection","anti vegf","anti-vegf","ivi","avastin","bevacizumab","eylea","aflibercept","lucentis","ranibizumab","vabysmo","faricimab","ozurdex","steroid injection"],
+ "Medical retina":["retina","retinal disease","intravitreal","injections","eye injections","anti vegf","ivi","central serous","macular oedema","macular edema","retinal vein occlusion","crvo","brvo"],
+ "Diabetic retinopathy":["diabetic eye","diabetes","diabetic eye disease","dr","dmo","diabetic macular oedema","diabetic screening"],
+ "Macular degeneration":["amd","armd","age related macular degeneration","wet amd","dry amd","macula","macular","wet macular","dry macular"],
+ "Retinal vascular":["vein occlusion","artery occlusion","retinal vein","retinal artery","vascular retina"],
+ "Angiography":["fluorescein","ffa","icg","oct a","octa","dye test"],
+ "Genetic eye disease":["genetic","inherited retinal","retinitis pigmentosa","rp","stargardt","hereditary"],
+ "Cataract":["cataracts","phaco","phacoemulsification","cloudy lens","lens implant","iol","cataract surgery","cloudy vision"],
+ "LACS":["laser cataract","femtosecond","laser assisted cataract","femto cataract"],
+ "Refractive":["laser eye surgery","lasik","prk","smile","icl","glasses removal","vision correction","short sighted","long sighted","myopia","astigmatism","laser vision"],
+ "Cornea":["corneal","keratoconus","cross linking","crosslinking","corneal transplant","graft","dmek","dsaek","keratitis","corneal ulcer","fuchs"],
+ "Pterygium":["surfers eye","pterygia"],
+ "Ocular surface disease":["dry eye","dry eyes","blepharitis","meibomian","sjogren","red eye","gritty eyes","ocular surface"],
+ "Contact lens":["contact lenses","contacts","scleral lens","ortho k","orthokeratology"],
+ "Glaucoma":["eye pressure","intraocular pressure","iop","high pressure","migs","slt","trabeculectomy","angle closure","optic nerve damage"],
+ "Pediatrics":["paediatric","paediatrics","pediatric","children","child","kids","infant","baby","toddler","amblyopia","lazy eye","childrens eyes"],
+ "Strabismus":["squint","double vision","diplopia","eye turn","crossed eyes","wandering eye","adult squint","eye muscle"],
+ "Strab - pediatric":["child squint","kids squint","paediatric squint","paediatric strabismus","childhood squint","pediatric strabismus"],
+ "Oculoplastics":["oculoplastic","eyelid","ptosis","droopy eyelid","tear duct","lacrimal","watery eye","orbit","thyroid eye","entropion","ectropion","blocked tear duct","plastics"],
+ "Eyelid sx":["eyelid surgery","blepharoplasty","ptosis repair","eyelid lump","chalazion","eyelid cancer","eyelid tumour"],
+ "Botox":["botulinum","botulinum toxin","wrinkles","anti wrinkle"],
+ "Hemifacial spasm":["facial spasm","face twitch","facial twitch"],
+ "Blepharospasm":["eyelid spasm","eyelid twitch","blinking","spasm"],
+ "Uveitis":["iritis","inflammation","inflamed eye","scleritis","autoimmune","ocular inflammation","eye inflammation"],
+ "Neuro":["neuro ophthalmology","neuro","optic neuritis","optic nerve","visual field loss","papilloedema","papilledema","nystagmus","idiopathic intracranial hypertension","iih","stroke vision"],
+ "General":["general ophthalmology","comprehensive","check up","routine","general eye","eye check"],
+ "Trauma":["injury","eye injury","foreign body","penetrating","trauma surgery"],
+ "Oncology":["tumour","tumor","cancer","melanoma","ocular oncology","retinoblastoma"],
+ "Electrodiagnostics":["electrodiagnostic","erg","vep","electroretinogram","electrophysiology"],
+ "Aviation":["pilot","pilot medical","casa","aviation medical"],
+ "Medicolegal":["medico legal","legal report","court report","independent medical","insurance report"],
+ // languages
+ "Mandarin":["chinese","putonghua","mandarin chinese"],"Cantonese":["chinese","hong kong","guangdong"],"Chinese":["mandarin","cantonese"],
+ "Shanghainese":["chinese","shanghai"],"Foo Chow":["chinese","fuzhou","foochow","hokkien"],
+ "Bahasa Indonesia":["indonesian","bahasa","indonesia"],"Malay":["malaysian","bahasa melayu","malaysia"],
+ "Serbo-Croatian":["serbian","croatian","bosnian","yugoslav"],"Hindi":["indian"],"Punjabi":["indian","panjabi"],
+ "Spanish":["espanol","latin american"],"Greek":["ellinika","hellenic"],"Italian":["italiano"],"Czech":["czechoslovak"],"Slovak":["slovakian"],"Arabic":["lebanese","egyptian"],"Vietnamese":["viet"],"Polish":["polski"]
+};
+
+/* extra synonyms (terms people actually type: conditions, symptoms, procedures, drug brand names, abbreviations) */
+const SYN_EXTRA = {
+ "Retinal detachment":["rhegmatogenous", "retinal break", "retinal hole", "pvr", "proliferative vitreoretinopathy", "vitreous haemorrhage", "vitreous hemorrhage", "vitreous detachment", "pvd", "posterior vitreous detachment", "silicone oil", "scleral buckle", "pneumatic retinopexy", "laser retinopexy", "lattice degeneration", "macular pucker", "vitreomacular traction", "vitreomacular", "tractional detachment", "curtain over vision", "shadow in vision", "flashes and floaters", "pars plana vitrectomy", "ppv", "dropped lens", "vitreous surgery", "vitreous", "retinal tear", "bleed in the eye"],
+ "Medical retina":["mactel", "mac tel", "macular telangiectasia", "idiopathic juxtafoveal telangiectasia", "telangiectasia", "central serous chorioretinopathy", "central serous retinopathy", "csr", "cscr", "polypoidal", "pcv", "polypoidal choroidal vasculopathy", "myopic maculopathy", "myopic cnv", "choroidal neovascularisation", "choroidal neovascularization", "cnv", "cystoid macular oedema", "cme", "cmv retinitis", "retinal inflammation", "retinal vasculitis", "hydroxychloroquine screening", "plaquenil screening", "plaquenil", "retinal toxicity", "oct", "optical coherence tomography", "retinal imaging", "fundus autofluorescence", "avastin", "lucentis", "eylea", "vabysmo", "bevacizumab", "ranibizumab", "aflibercept", "faricimab", "eye injection", "injections in the eye", "ozurdex", "iluvien", "triamcinolone", "retinal specialist", "retinal consultant", "choroid", "choroidal", "retinal dystrophy", "retinopathy", "macular disease", "macular problem", "macular hole"],
+ "Diabetic retinopathy":["diabetic macular oedema", "diabetic macular edema", "dme", "proliferative diabetic retinopathy", "pdr", "diabetic eye check", "diabetic eye screening", "diabetes eye", "laser for diabetes", "panretinal photocoagulation", "prp", "laser photocoagulation", "diabetic vitrectomy", "diabetic eyes", "diabetic maculopathy"],
+ "Macular degeneration":["wet macular degeneration", "geographic atrophy", "drusen", "central vision loss", "loss of central vision", "distorted vision", "wavy lines", "metamorphopsia", "amsler grid", "syfovre", "izervay", "pegcetacoplan", "avacincaptad", "macular", "macular degeneration treatment"],
+ "Retinal vascular":["rvo", "crvo", "brvo", "retinal artery occlusion", "crao", "brao", "eye stroke", "retinal stroke", "ocular ischaemia", "ocular ischemia", "retinal macroaneurysm", "macroaneurysm", "coats disease", "sickle retinopathy", "hypertensive retinopathy", "blocked retinal vein", "blocked vein in the eye", "vein blockage eye"],
+ "Angiography":["fluorescein angiography", "icg angiography", "indocyanine", "fundus fluorescein", "angiogram", "eye dye test"],
+ "Genetic eye disease":["ird", "irds", "inherited retinal disease", "inherited retinal diseases", "stargardt", "stargardts", "fevr", "familial exudative vitreoretinopathy", "coats plus", "cone dystrophy", "cone dystrophies", "abca4", "macular dystrophy", "macular dystrophies", "retinitis pigmentosa", "usher syndrome", "leber", "lhon", "lca", "leber congenital amaurosis", "choroideremia", "achromatopsia", "inherited eye disease", "inherited retinal dystrophy", "gene therapy", "luxturna", "albinism", "aniridia", "genetic testing eyes", "night blindness", "cone rod dystrophy", "x linked retinoschisis", "retinoschisis", "best disease", "stargardt disease"],
+ "Cataract":["lens replacement", "clear lens exchange", "rle", "refractive lens exchange", "intraocular lens", "toric lens", "multifocal lens", "monofocal", "edof", "secondary cataract", "posterior capsule opacification", "pco", "yag capsulotomy", "yag laser", "capsulotomy", "glare", "halos", "blurry vision", "blurred vision", "dull vision", "faded colours", "second sight", "congenital cataract", "traumatic cataract", "complex cataract", "small pupil", "pseudoexfoliation", "dislocated lens", "subluxed lens", "cloudy lens", "misty vision", "cataract assessment", "cataract removal", "lens surgery", "night driving glare"],
+ "LACS":["femtosecond laser cataract", "catalys", "lensx", "femto laser", "bladeless cataract surgery", "laser cataract surgery", "laser assisted cataract surgery"],
+ "Refractive":["lasek", "epi lasik", "implantable collamer lens", "phakic", "phakic iol", "laser vision correction", "glasses free", "no more glasses", "contact lens free", "short sightedness", "shortsighted", "nearsighted", "near sighted", "long sightedness", "farsighted", "far sighted", "hyperopia", "presbyopia", "reading glasses", "bifocals", "toric", "corneal inlay", "kamra", "refractive surgery", "wavefront", "topography guided", "enhancement", "touch up", "retreatment", "myopia control", "atropine for myopia", "myopia management", "get rid of glasses", "independence from glasses", "vision correction surgery", "smile laser", "visian"],
+ "Cornea":["microbial keratitis", "bacterial keratitis", "fungal keratitis", "acanthamoeba", "acanthamoeba keratitis", "herpes keratitis", "hsv keratitis", "herpes eye", "herpes simplex eye", "herpes zoster ophthalmicus", "shingles eye", "shingles in the eye", "hzo", "corneal abrasion", "corneal scar", "corneal scarring", "corneal dystrophy", "fuchs endothelial", "fuchs dystrophy", "corneal oedema", "corneal edema", "bullous keratopathy", "keratoplasty", "penetrating keratoplasty", "dalk", "dmek", "dsek", "dsaek", "ptk", "graft rejection", "corneal graft", "keratitis", "corneal ectasia", "pellucid", "corneal topography", "neurotrophic keratitis", "exposure keratitis", "recurrent erosion", "recurrent corneal erosion", "eye infection", "infected eye", "red painful eye", "contact lens infection", "contact lens related keratitis", "corneal foreign body", "chemical burn", "eye burn", "corneal neovascularisation", "limbal stem cell deficiency", "lscd", "stevens johnson", "sjs", "ocular cicatricial pemphigoid", "amniotic membrane", "keratoprosthesis", "boston kpro", "corneal opacity", "corneal blindness", "corneal disease", "cornea transplant", "eye transplant", "clouding of the cornea"],
+ "Pterygium":["pterygium surgery", "pinguecula", "surfers eye", "eye growth", "growth on the eye", "fleshy growth", "conjunctival autograft", "conjunctival growth", "conjunctival lesion", "white of the eye growth"],
+ "Ocular surface disease":["dry eye disease", "dry eye syndrome", "keratoconjunctivitis sicca", "kcs", "meibomian gland dysfunction", "mgd", "demodex", "sore eyes", "burning eyes", "allergic conjunctivitis", "allergy eyes", "eye allergies", "vernal", "vernal keratoconjunctivitis", "atopic keratoconjunctivitis", "conjunctivitis", "pink eye", "sjogrens", "sjogren syndrome", "punctal plugs", "lipiflow", "ipl dry eye", "intense pulsed light", "autologous serum", "tear film", "ocular rosacea", "rosacea eyes", "eyelid inflammation", "itchy eyes", "stinging eyes", "tired eyes dry", "screen eyes"],
+ "Contact lens":["scleral lens", "scleral lenses", "rgp", "rigid gas permeable", "keratoconus lenses", "contact lens fitting", "contact lens complications", "myopia control lenses", "hybrid lens", "specialty contact lens"],
+ "Glaucoma":["ocular hypertension", "oht", "raised eye pressure", "high eye pressure", "elevated eye pressure", "angle closure", "narrow angle", "laser iridotomy", "iridotomy", "peripheral iridotomy", "pds", "pigment dispersion", "pigmentary glaucoma", "pseudoexfoliation glaucoma", "normal tension glaucoma", "ntg", "open angle glaucoma", "poag", "neovascular glaucoma", "uveitic glaucoma", "steroid response", "selective laser trabeculoplasty", "trabeculoplasty", "laser trabeculoplasty", "tube surgery", "glaucoma drainage device", "ahmed valve", "baerveldt", "istent", "hydrus", "xen", "preserflo", "microshunt", "cyclophotocoagulation", "cpc", "visual field", "visual fields", "field test", "optic disc cupping", "cupping", "cup disc ratio", "optic nerve head", "nerve fibre layer", "rnfl", "glaucoma drops", "congenital glaucoma", "glaucoma suspect", "glaucoma screening", "family history of glaucoma", "glaucoma surgery", "glaucoma laser", "silent thief of sight", "peripheral vision loss"],
+ "Pediatrics":["paediatric ophthalmology", "children s eyes", "childrens eyes", "kids eyes", "newborn", "patching", "occlusion therapy", "nystagmus in children", "retinopathy of prematurity", "rop", "blocked tear duct in babies", "nasolacrimal duct obstruction", "nldo", "watery eye baby", "ptosis in children", "paediatric cataract", "childhood myopia", "myopia in children", "school vision screening", "failed vision screening", "vision screening", "leukocoria", "white pupil", "cerebral visual impairment", "cvi", "premature baby eyes", "eye turn child", "convergence insufficiency", "amblyopia treatment", "paediatric uveitis", "jia uveitis", "child vision", "child with glasses", "eye problem in a child", "baby eyes", "toddler eyes", "teenager myopia"],
+ "Strabismus":["esotropia", "exotropia", "hypertropia", "sixth nerve palsy", "fourth nerve palsy", "third nerve palsy", "cranial nerve palsy", "prisms", "prism glasses", "botulinum for squint", "adjustable sutures", "strabismus surgery", "squint surgery", "eye muscle surgery", "muscle surgery", "restrictive strabismus", "incomitant", "duane syndrome", "brown syndrome", "eyes not aligned", "misaligned eyes", "cross eyed", "eyes drifting", "seeing two images", "seeing double", "double images", "thyroid eye motility"],
+ "Strab - pediatric":["childhood squint", "infantile esotropia", "intermittent exotropia", "accommodative esotropia", "child eye turn", "amblyopia and squint", "squint in children", "strabismus in children", "paediatric squint surgery"],
+ "Oculoplastics":["drooping eyelid", "droopy eyelids", "eyelid drooping", "eyelid malposition", "entropion", "ectropion", "trichiasis", "ingrown eyelashes", "turned in eyelid", "turned out eyelid", "lagophthalmos", "eyelid retraction", "floppy eyelid", "nasolacrimal", "dacryocystitis", "dcr", "dacryocystorhinostomy", "epiphora", "punctal stenosis", "canalicular", "lacrimal gland", "orbital", "orbital fracture", "orbital tumour", "orbital cellulitis", "proptosis", "exophthalmos", "bulging eyes", "graves orbitopathy", "graves eye", "tead", "thyroid eye disease", "orbital decompression", "enucleation", "evisceration", "eye removal", "prosthetic eye", "artificial eye", "anophthalmic socket", "socket", "periocular", "periocular skin cancer", "facial nerve palsy eyes", "brow ptosis", "brow lift", "browlift", "eyebags", "bags under eyes", "dermatochalasis", "excess eyelid skin", "heavy eyelids", "cosmetic eyelid", "watery eyes", "tearing", "tears running down", "sticky eyes", "eyelid problem", "eyelid droop", "lid lag"],
+ "Eyelid sx":["upper blepharoplasty", "lower blepharoplasty", "upper eyelid surgery", "lower eyelid surgery", "ptosis surgery", "stye", "styes", "hordeolum", "eyelid cyst", "eyelid skin cancer", "xanthelasma", "eyelid laceration", "eyelid reconstruction", "tarsorrhaphy", "eyelid bump", "lump on eyelid", "eyelid growth", "eyelid lesion", "eyelid mole", "bcc eyelid", "basal cell eyelid", "mohs eyelid"],
+ "Botox":["botox", "frown lines", "crows feet", "forehead lines", "cosmetic injections", "dermal filler", "fillers", "wrinkle treatment", "botox for eyelid"],
+ "Hemifacial spasm":["hemifacial", "one sided facial twitch", "face spasm", "facial muscle spasm"],
+ "Blepharospasm":["eyelid twitching", "eye twitching", "myokymia", "excessive blinking", "uncontrolled blinking", "benign essential blepharospasm", "eyes squeezing shut", "involuntary eye closure"],
+ "Uveitis":["anterior uveitis", "posterior uveitis", "intermediate uveitis", "pars planitis", "panuveitis", "episcleritis", "ocular inflammation", "autoimmune eye", "hla b27", "ankylosing spondylitis eye", "sarcoid eye", "sarcoidosis", "behcet", "vkh", "vogt koyanagi", "toxoplasmosis", "ocular toxoplasmosis", "toxoplasma", "viral retinitis", "arn", "acute retinal necrosis", "birdshot", "juvenile arthritis eye", "crohns eye", "tb eye", "syphilis eye", "humira eye", "adalimumab", "immunosuppression eye", "steroid implant", "uveitic macular oedema", "red painful photophobic eye", "photophobia", "light sensitivity", "eye pain and redness", "recurrent red eye", "recurrent iritis"],
+ "Neuro":["optic neuropathy", "ischaemic optic neuropathy", "aion", "naion", "giant cell arteritis", "gca", "temporal arteritis", "pseudotumour cerebri", "pseudotumor", "hemianopia", "homonymous hemianopia", "visual pathway", "pituitary", "pituitary tumour vision", "optic atrophy", "optic disc swelling", "swollen optic disc", "pupil abnormality", "anisocoria", "horner", "horners syndrome", "adie pupil", "tonic pupil", "myasthenia gravis eye", "ocular myasthenia", "visual snow", "migraine aura", "migraine vision", "transient vision loss", "amaurosis fugax", "sudden vision loss", "brain tumour vision", "concussion vision", "functional vision loss", "non organic", "visual disturbances", "multiple sclerosis eye", "ms optic neuritis", "nmo", "mog antibody", "leber hereditary optic neuropathy", "headache with vision change", "vision loss and headache", "optic nerve disease", "neuro ophthalmologist", "visual hallucinations", "charles bonnet"],
+ "General":["vision problems", "sore eye", "eye pain", "eye problem", "decreased vision", "reduced vision", "gradual vision loss", "annual eye check", "eye exam", "eye examination", "eye test", "second opinion", "general ophthalmologist", "eye specialist", "ophthalmologist", "eye doctor", "assessment", "new glasses prescription", "sudden change in vision"],
+ "Trauma":["penetrating eye injury", "open globe", "ruptured globe", "blunt trauma", "black eye", "hyphaema", "hyphema", "blowout fracture", "metal in eye", "chemical injury", "welding flash", "arc eye", "traumatic glaucoma", "retinal injury", "commotio retinae", "sports eye injury", "work eye injury", "laceration eye", "eye accident", "hit in the eye", "something in my eye", "scratched eye"],
+ "Oncology":["ocular tumour", "eye cancer", "ocular melanoma", "uveal melanoma", "choroidal melanoma", "choroidal naevus", "choroidal nevus", "eye mole", "mole in the eye", "conjunctival melanoma", "conjunctival tumour", "ocular surface squamous neoplasia", "ossn", "retinoblastoma", "lymphoma eye", "intraocular lymphoma", "brachytherapy", "plaque radiotherapy", "orbital tumour", "eyelid tumour"],
+ "Electrodiagnostics":["multifocal erg", "mferg", "visual evoked potential", "eog", "electrophysiology", "electrodiagnostic testing", "electroretinography"],
+ "Aviation":["commercial pilot eye", "air traffic controller", "class 1 medical", "class 2 medical", "drivers licence eye", "driver vision assessment", "fitness to drive", "truck driver eye", "licence vision", "occupational vision", "pilot eye test", "cadet pilot"],
+ "Medicolegal":["workcover", "workers compensation eye", "tac", "transport accident", "impairment assessment", "ama guides", "expert witness", "disability assessment", "centrelink vision", "ndis vision", "legal blindness certificate", "low vision certification", "medicolegal assessment"]
+};
+for (const k in SYN_EXTRA) SYN[k] = [...(SYN[k] || []), ...SYN_EXTRA[k]];
+/* when a term matches one category, also offer these related categories (lower in the list) */
+const SUB_REL = {"Macular degeneration": ["Medical retina"], "Diabetic retinopathy": ["Medical retina"], "Retinal vascular": ["Medical retina"], "Genetic eye disease": ["Medical retina"], "Angiography": ["Medical retina"], "Retinal detachment": ["Medical retina"], "Uveitis": ["Medical retina"], "Pterygium": ["Cornea"], "Ocular surface disease": ["Cornea"], "Contact lens": ["Cornea"], "LACS": ["Cataract"], "Refractive": ["Cornea", "Cataract"], "Strab - pediatric": ["Strabismus", "Pediatrics"], "Pediatrics": ["Strab - pediatric"], "Eyelid sx": ["Oculoplastics"], "Oculoplastics": ["Eyelid sx"], "Botox": ["Blepharospasm", "Hemifacial spasm", "Oculoplastics"], "Blepharospasm": ["Botox", "Neuro"], "Hemifacial spasm": ["Botox", "Neuro"], "Neuro": ["Strabismus"], "Cornea": ["Ocular surface disease"], "Strabismus": ["Neuro"]};
+function makeTypeahead(p, cfg){
+  const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const lab = {}; cfg.items.forEach(i => lab[i.key] = i.label);
+  const nz = s => s.toLowerCase().replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();
+  const idx = cfg.items.map(i => ({key:i.key, items:[i.label, i.key, ...(SYN[i.key]||[])].map(nz)}));
+  const lev = (a,b) => { const d=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){let q=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,q+(a[i-1]===b[j-1]?0:1));q=t}} return d[b.length] };
+  function score(q, s){
+    if(!s) return 0; if(s===q) return 100;
+    if(q.length>=2 && s.startsWith(q)) return 88;
+    if(q.length>=3 && s.includes(q)) return 75;
+    if(s.length>=4 && (" "+q+" ").includes(" "+s+" ")) return 72;
+    const qt=q.split(" ").filter(t=>t.length>=3), st=s.split(" "); if(!qt.length) return 0;
+    let hit=0; for(const t of qt) for(const u of st) if(u.length>=3 && lev(t,u) <= (t.length>6?2:1)){hit++;break}
+    return hit>=qt.length ? 60+Math.min(10,hit*3) : 0;
+  }
+  function scoreAll(q){ return idx.map(c => { let b=0,via=""; c.items.forEach(s => { const v=score(q,s); if(v>b){b=v;via=s} }); return {key:c.key,score:b,via}; }); }
+  const STOP = new Set(["eye","eyes","my","is","are","and","the","of","in","with","for","to","a","have","has","i","on","at","it","problem","problems","vision","after","from","very","been","pain"]);
+  function rank(text){
+    const q=nz(text); if(!q) return [];
+    let rows = scoreAll(q);
+    const toks = q.split(" ").filter(t => t.length>=3 && !STOP.has(t));
+    if(q.split(" ").length>1 && toks.length){                       // sentences / multi-word entries: also use each meaningful word
+      const best = Object.fromEntries(rows.map(r => [r.key, r]));
+      toks.forEach(t => scoreAll(t).forEach(r => { if(r.score===100){ const sc=Math.round(r.score*0.85); if(sc>best[r.key].score) best[r.key]={key:r.key,score:sc,via:r.via}; } }));
+      rows = Object.values(best);
+    }
+    return rows
+      .filter(r => r.score>=60).sort((a,b) => b.score-a.score || lab[a.key].localeCompare(lab[b.key])).slice(0,6)
+      .reduce((out, r, i, arr) => { out.push(r); if(i < 3 && cfg.related) (cfg.related[r.key]||[]).forEach(k => { if(lab[k] && !arr.some(x => x.key===k) && !out.some(x => x.key===k)) out.push({key:k, score:r.score-15, via:"related", rel:true}); }); return out; }, []).slice(0,9);
+  }
+  const input=$(`#${p}q`), box=$(`#${p}sug`), hint=$(`#${p}hint`), sel=$(`#${p}sel`), br=$(`#${p}browse`); let cur=[], on=-1;
+  (cfg.groups || [{group:"", items:cfg.items}]).forEach(g => {
+    if(g.group){ const h=document.createElement("div"); h.className="grp"; h.textContent=g.group; br.append(h); }
+    const c=document.createElement("div"); c.className="chips";
+    g.items.forEach(i => { const b=document.createElement("button"); b.type="button"; b.className="chip"; b.textContent=i.label; b.dataset.key=i.key; b.setAttribute("aria-pressed","false"); b.onclick=()=>set(i.key,!cfg.set.has(i.key)); c.append(b); });
+    br.append(c);
+  });
+  function render(){
+    sel.innerHTML = [...cfg.set].map(k => `<button type="button" class="chip sel" data-k="${esc(k)}" aria-label="Remove ${esc(lab[k]||k)}">${esc(lab[k]||k)} ✕</button>`).join("");
+    br.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", cfg.set.has(c.dataset.key)));
+  }
+  function set(key, add){ add ? cfg.set.add(key) : cfg.set.delete(key); render(); cfg.onChange(); }
+  sel.addEventListener("click", e => { const b=e.target.closest("button"); if(b) set(b.dataset.k,false); });
+  function show(){ box.innerHTML = cur.map((r,i) => `<li role="option" data-i="${i}" class="${i===on?"on":""}">${esc(lab[r.key])}${r.rel ? ` <span class="mini">· related</span>` : (r.score<100 && nz(lab[r.key])!==r.via ? ` <span class="mini">matches “${esc(r.via)}”</span>`:"")}</li>`).join("");
+    box.hidden = !cur.length; input.setAttribute("aria-expanded", String(!!cur.length)); }
+  function pick(r, typed){ set(r.key,true); input.value=""; cur=[]; on=-1; show(); hint.textContent = (typed && nz(typed)!==nz(lab[r.key])) ? `“${typed.trim()}” → added ${lab[r.key]}` : ""; }
+  input.addEventListener("input", () => { cur=rank(input.value); on=cur.length?0:-1; show();
+    hint.textContent = (input.value.trim() && !cur.length) ? cfg.none : ""; });
+  input.addEventListener("keydown", e => {
+    if(e.key==="ArrowDown"&&cur.length){e.preventDefault();on=(on+1)%cur.length;show()}
+    else if(e.key==="ArrowUp"&&cur.length){e.preventDefault();on=(on-1+cur.length)%cur.length;show()}
+    else if(e.key==="Escape"){cur=[];show()}
+    else if(e.key==="Enter"){ e.preventDefault(); const txt=input.value;
+      const parts=txt.split(/,|;|\band\b|&|\+/i).map(s=>s.trim()).filter(Boolean);
+      if(parts.length>1){ const added=[]; parts.forEach(q=>{const r=rank(q)[0]; if(r){set(r.key,true);added.push(lab[r.key])}}); input.value=""; cur=[]; show(); hint.textContent=added.length?"Added: "+added.join(", "):"No close match."; }
+      else if(on>=0) pick(cur[on],txt); }
+  });
+  box.addEventListener("mousedown", e => { const li=e.target.closest("li"); if(li){e.preventDefault(); pick(cur[+li.dataset.i], input.value);} });
+  input.addEventListener("blur", () => { cur=[]; show(); });
+  render();
+  return {render, set};
+}
+const isZh = l => ["Chinese","Mandarin","Cantonese","Shanghainese","Foo Chow"].includes(l);
+function langOk(d, sel){            // any selected language; generic "Chinese" matches any dialect and vice-versa
+  return [...sel].some(l => d.languages.includes(l) || (l==="Chinese" && d.languages.some(isZh)) || (isZh(l) && d.languages.includes("Chinese")));
+}
+
+/* ===== Pick doctors -> print / email / copy a patient handout ===== */
+const PK = new Map();               // "doctorId|clinicId" -> true (insertion order = order on handout)
+function pickHtml(dId, cId){ return `<label class="pick"><input type="checkbox" data-pk="${dId}|${cId}"${PK.has(dId+"|"+cId)?" checked":""}> Add to patient handout</label>`; }
+function initHandout(DATA, emailCfg){
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const D = Object.fromEntries(DATA.doctors.map(d => [d.id, d])), C = Object.fromEntries(DATA.clinics.map(c => [c.id, c]));
+  const L = {}; DATA.subspecialty_groups.forEach(g => g.items.forEach(i => L[i.key] = i.label));
+  const items = () => [...PK.keys()].map(k => { const [d,c]=k.split("|"); return {d:D[d], c:C[c], s:((D[d]||{}).sites||[]).find(x=>x.clinic===c)||{}}; }).filter(x => x.d && x.c);
+  const phoneOf = (c,s) => (s && s.phone) || c.phone;
+  const abs = u => new URL(u, location.href).href;
+  const dir = c => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(c.address);
+  const tel = p => "tel:" + String(p).replace(/[^\d+]/g,"");
+  function tray(){ const n=PK.size; $("#tray").hidden=!n; $("#traycount").textContent = n + (n===1?" doctor":" doctors") + " selected"; }
+  document.addEventListener("change", e => { const i=e.target.closest("input[data-pk]"); if(!i) return; i.checked ? PK.set(i.dataset.pk,true) : PK.delete(i.dataset.pk); tray(); });
+  $("#trayclear").onclick = () => { PK.clear(); document.querySelectorAll("input[data-pk]").forEach(i => i.checked=false); tray(); };
+
+  function sheet(photos){
+    const note=$("#honote").value.trim(), from=$("#hofrom").value.trim(), F="font-family:Arial,Helvetica,sans-serif;";
+    const rows = items().map(({d,c,s}) => {
+      const ini = d.name.replace(/^(Dr|A\/Prof|Prof|Associate Professor|Professor)\s+/,"").split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();
+      const pic = !photos ? "" : `<td style="width:96px;vertical-align:top;padding:12px 14px 12px 0">` + (d.photo
+        ? `<img src="${esc(abs(d.photo))}" alt="${esc(d.name)}" width="84" height="84" style="width:84px;height:84px;object-fit:cover;border-radius:50%;display:block">`
+        : `<div style="width:84px;height:84px;border-radius:50%;background:#d9ecea;color:#0b7a75;font:bold 26px Arial;line-height:84px;text-align:center">${esc(ini)}</div>`) + `</td>`;
+      const interests = d.subspecialties.map(s => L[s]||s).slice(0,8).join(", ");
+      return `<tr style="page-break-inside:avoid">${pic}<td style="vertical-align:top;padding:12px 0;border-bottom:1px solid #dfe3e9;${F}font-size:14px;line-height:1.5;color:#1b2430">
+        <div style="font-size:17px;font-weight:bold">${esc(d.name)}</div>${d.role?`<div style="color:#5b6675">${esc(d.role)}</div>`:""}
+        ${interests?`<div style="color:#5b6675">Special interests: ${esc(interests)}</div>`:""}
+        ${d.languages.length?`<div style="color:#5b6675">Also speaks: ${esc(d.languages.join(", "))}</div>`:""}
+        <div style="margin-top:6px"><b>${esc(c.name)}</b><br>${esc(c.address)}</div>
+        ${phoneOf(c,s)?`<div>Phone: <a href="${tel(phoneOf(c,s))}" style="color:#0b7a75">${esc(phoneOf(c,s))}</a></div>`:""}
+        ${c.website?`<div>Website: <a href="${esc(c.website)}" style="color:#0b7a75">${esc(c.website.replace(/^https?:\/\//,"").replace(/\/$/,""))}</a></div>`:""}
+        ${c.hours?`<div>Hours: ${esc(c.hours)}</div>`:""}
+        <div><a href="${esc(dir(c))}" style="color:#0b7a75">Get directions</a></div></td></tr>`; }).join("");
+    return `<div style="${F}max-width:720px;margin:0 auto;color:#1b2430;background:#fff">
+      <h1 style="font-size:22px;margin:0 0 6px;color:#0b7a75">Eye specialist options for you</h1>
+      ${note?`<p style="font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(note)}</p>`:""}
+      <table style="width:100%;border-collapse:collapse">${rows}</table>
+      <p style="font-size:12px;color:#5b6675;line-height:1.5;margin-top:14px">Please phone the practice to confirm availability, fees and what to bring. A GP or optometrist referral is usually needed to claim a Medicare rebate. Details were compiled from practice websites and may have changed.${from?`<br>Provided by: ${esc(from)}`:""} · ${new Date().toLocaleDateString("en-AU")}</p></div>`;
+  }
+  function text(){
+    const note=$("#honote").value.trim(), from=$("#hofrom").value.trim();
+    return ["Hello,","",note,note?"":null,"Here are the eye specialist options we discussed:",""].filter(x=>x!==null).join("\n") +
+      items().map(({d,c,s},i) => [`${i+1}. ${d.name}${d.role?" ("+d.role+")":""}`, d.subspecialties.length?`   Special interests: ${d.subspecialties.map(s=>L[s]||s).slice(0,8).join(", ")}`:"", d.languages.length?`   Also speaks: ${d.languages.join(", ")}`:"",
+        `   Practice: ${c.name}`, `   Address: ${c.address}`, phoneOf(c,s)?`   Phone: ${phoneOf(c,s)}`:"", c.website?`   Website: ${c.website}`:"", c.hours?`   Hours: ${c.hours}`:"", `   Directions: ${dir(c)}`].filter(Boolean).join("\n")).join("\n\n") +
+      "\n\nPlease phone the practice to confirm availability, fees and what to bring. A referral is usually needed to claim a Medicare rebate." + (from?`\n\n${from}`:"");
+  }
+  const msg = t => { $("#homsg").textContent = t; };
+  const refresh = () => { $("#hosheet").innerHTML = sheet($("#hophoto").checked); msg(""); };
+  $("#trayopen").onclick = () => { refresh(); $("#ho").hidden = false; document.body.classList.add("hoopen"); };
+  $("#hoclose").onclick = () => { $("#ho").hidden = true; document.body.classList.remove("hoopen"); };
+  ["honote","hofrom","hophoto"].forEach(id => $("#"+id).addEventListener("input", refresh));
+  $("#hoprint").onclick = () => window.print();
+  async function copyRich(){
+    const html = $("#hosheet").innerHTML;
+    try { await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text()],{type:"text/plain"})})]); return true; }
+    catch(e){ try { const r=document.createRange(); r.selectNodeContents($("#hosheet")); const s=getSelection(); s.removeAllRanges(); s.addRange(r); const ok=document.execCommand("copy"); s.removeAllRanges(); return ok; } catch(e2){ return false; } }
+  }
+  $("#hocopy").onclick = async () => msg(await copyRich() ? "Copied – paste into your email (photos and layout included)." : "Copy blocked by the browser – select the sheet and copy manually.");
+  const E = emailCfg || {}, hasSender = !!(E.endpoint || E.demo); let token = "";
+  function ensureTurnstile(){ if(!E.sitekey || $("#hots").dataset.ready) return; $("#hots").dataset.ready = "1"; const s = document.createElement("script"); s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; s.async = true; s.onload = () => window.turnstile.render("#hots", {sitekey: E.sitekey, callback: t => { token = t; }}); document.head.appendChild(s); }
+  $("#hoemail").onclick = async () => {
+    if(hasSender){ const bx = $("#hoemailbox"); bx.hidden = !bx.hidden; if(!bx.hidden){ $("#hoto").focus(); ensureTurnstile(); } return; }
+    const subj = "Eye specialist options", body = text(), url = "mailto:?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent(body);
+    if(url.length > 1900){ const ok = await copyRich(); msg(ok ? "Too long for a mail link – formatted version copied; paste it into the new email." : "Too long for a mail link – use Copy for email."); location.href = "mailto:?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent("(paste the copied specialist details here)"); }
+    else { location.href = url; msg("Opening your email program (plain text, no photos – use Copy for email to include photos)."); }
+  };
+  $("#hocancel").onclick = () => { $("#hoemailbox").hidden = true; };
+  $("#hosend").onclick = async () => {
+    const to = $("#hoto").value.trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) return msg("Please enter a valid email address.");
+    if(!$("#hoconsent").checked) return msg("Please confirm the patient has agreed to receive this by email.");
+    if(!PK.size) return msg("Select at least one doctor first.");
+    if(!E.endpoint) return msg("Demo only: emails are not sent from this preview. On the real site this sends the handout directly.");
+    if(E.sitekey && !token) return msg("Please complete the security check.");
+    $("#hosend").disabled = true; msg("Sending…");
+    try {
+      const r = await fetch(E.endpoint, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to, from: $("#hofrom").value.trim(), note: $("#honote").value.trim(), photos: $("#hophoto").checked, consent: true, token, dataVersion: DATA.generated, items: [...PK.keys()].map(k => { const [d, c] = k.split("|"); return {d, c}; })})});
+      const j = await r.json().catch(() => ({}));
+      if(r.ok && j.ok){ msg("Sent to " + to + "."); $("#hoto").value = ""; $("#hoconsent").checked = false; }
+      else msg(j.error || "Sorry – the email could not be sent. Try again, or use Copy for email.");
+    } catch(e){ msg("Could not reach the email service. Check your connection, or use Copy for email."); }
+    $("#hosend").disabled = false; if(E.sitekey && window.turnstile){ token = ""; try { window.turnstile.reset("#hots"); } catch(e){} }
+  };
+  tray();
+}
+
+
+/* ------------------------------------------------------------------ *
+ *  CONFIG – change these to re-brand or switch specialty / state
+ * ------------------------------------------------------------------ */
+const CONFIG = {
+  dataUrl: "data/data.json",
+  // Search is biased towards this box (west, south, east, north) – Victoria
+  geocodeBox: [140.9, -39.3, 150.1, -33.9],
+  feedbackEmail: "corrections@gnat.33mail.com",   // e.g. "corrections@yourdomain.com" – "Suggest a correction" opens the user's email program addressed here
+  suggestKey: "bd1c34b01afa4c268a50912159ce5a29",       // Geoapify API key (free tier) – switches on address suggestions as you type; restrict the key to your site address in the Geoapify dashboard
+  emailEndpoint: "",   // URL of your deployed email service (see README, server/send-email.mjs). Blank = "Email to patient" opens the user's mail app
+  turnstileSiteKey: "", // optional Cloudflare Turnstile site key (free CAPTCHA) – use with TURNSTILE_SECRET on the service
+  feedbackUrl: "",     // or a link to a Google Form / Typeform etc. (used if no email is set)
+  defaultCentre: [-37.8136, 144.9631], defaultZoom: 9
+};
+
+/* ------------------------------ state ------------------------------ */
+let lastQ = "", DATA = null, patient = null, SUB = null, LANG = null, DOCQ = null;
+const F = { gender: "", mode: "any", subs: new Set(), langs: new Set(), radius: 15, unk: false, doc: null };
+let map, patientMarker, radiusCircle, markerLayer, markers = {};
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  kids.flat().forEach(c => n.append(c));
+  return n;
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function haversine(a, b, c, d) {
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (c - a) * r, dLon = (d - b) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/* ------------------------------ init ------------------------------- */
+async function init() {
+  map = L.map("map").setView(CONFIG.defaultCentre, CONFIG.defaultZoom);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18, attribution: "&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors"
+  }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+
+  try {
+    DATA = window.SPECSCOUT_DATA || await (await fetch(CONFIG.dataUrl)).json();
+  } catch (e) {
+    setStatus("Could not load the practice data (data/data.js is missing).", true);
+    return;
+  }
+  document.title = `SpecScout – ${DATA.specialty}, ${DATA.state}`;
+  $("#tagline").textContent = `${DATA.specialty} · ${DATA.state} · data updated ${DATA.generated}`;
+  buildFilterUI();
+  wireEvents();
+  readUrl();
+  if ($("#addr").value) search();
+}
+
+function buildFilterUI() {
+  const go = () => { refresh(); writeUrl(); };
+  SUB = makeTypeahead("sub", { related: SUB_REL, items: DATA.subspecialty_groups.flatMap(g => g.items), groups: DATA.subspecialty_groups, set: F.subs, onChange: go, none: "No close match – try e.g. glaucoma, AMD, squint, kids, dry eye, eyelid, or browse below." });
+  LANG = makeTypeahead("lang", { items: DATA.languages.map(l => ({ key: l, label: l })), set: F.langs, onChange: go, none: "No close match – try e.g. Mandarin, Greek, Vietnamese, or browse below." });
+  DOCQ = initDoctorSearch(DATA, F, () => { refresh(true); });
+  initHandout(DATA, { endpoint: CONFIG.emailEndpoint, sitekey: CONFIG.turnstileSiteKey });
+  initFeedback(DATA, { email: CONFIG.feedbackEmail, url: CONFIG.feedbackUrl });
+}
+function chip(label, key, set) {
+  const b = el("button", { class: "chip", type: "button", "aria-pressed": set.has(key) ? "true" : "false", text: label });
+  b.dataset.key = key;
+  b.addEventListener("click", () => {
+    set.has(key) ? set.delete(key) : set.add(key);
+    b.setAttribute("aria-pressed", set.has(key));
+    refresh(); writeUrl();
+  });
+  return b;
+}
+function segment(id, key) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    F[key] = b.dataset.v;
+    $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    refresh(); writeUrl();
+  });
+}
+function wireEvents() {
+  $("#go").addEventListener("click", search);
+  $("#addr").addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+  $("#radius").addEventListener("change", e => { F.radius = +e.target.value; $("#kmlabel").hidden = !F.radius; refresh(true); writeUrl(); });
+  segment("#gender", "gender"); segment("#mode", "mode");
+  $("#unk").addEventListener("change", e => { F.unk = e.target.checked; refresh(); writeUrl(); });
+  $("#reset").addEventListener("click", resetAll);
+  $("#addr").addEventListener("change", () => { if ($("#addr").value.trim() !== lastQ) search(); });
+  initAddressSuggest();
+}
+
+/* ---------------- address suggestions while typing (Photon, OpenStreetMap data) ---------------- */
+function initAddressSuggest() {
+  const inp = $("#addr"), ul = $("#addrsug"); let items = [], on = -1, timer = 0, seq = 0;
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const close = () => { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); on = -1; };
+  function paint() {
+    ul.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === on ? "on" : ""}"><b>${esc(it.main)}</b> <span class="mini">${esc(it.rest)}</span></li>`).join("");
+    ul.hidden = !items.length; inp.setAttribute("aria-expanded", String(!!items.length));
+  }
+  async function fetchSug(q) {
+    const key = CONFIG.suggestKey; if (!key) return;       // suggestions switch on once a Geoapify key is set in CONFIG
+    const my = ++seq;
+    try {
+      const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&lang=en&limit=10&format=json` +
+        `&filter=countrycode:au&bias=proximity:144.96,-37.81&apiKey=${encodeURIComponent(key)}`;
+      const j = await (await fetch(url)).json();
+      if (my !== seq) return;                              // a newer keystroke superseded this one
+      const seen = new Set();
+      items = (j.results || []).filter(p => p.country_code === "au" && /victoria/i.test(p.state || "")).map(p => {
+        const main = p.housenumber && p.street ? p.housenumber + " " + p.street : (p.street || p.suburb || p.city || p.name || "");
+        const sub = p.suburb || p.district || p.city || "";
+        const city = p.city && p.city !== sub ? p.city : "";
+        return { main, rest: [main === sub ? "" : sub, city, p.postcode].filter(Boolean).join(" "), lat: p.lat, lng: p.lon };
+      }).filter(it => { const k = it.main + "|" + it.rest; if (seen.has(k) || !it.main || it.lat == null) return false; seen.add(k); return true; }).slice(0, 6);
+      on = -1; paint();
+    } catch (e) { items = []; close(); }                    // suggestions are optional: fail quietly, Search still works
+  }
+  function pick(i) {
+    const it = items[i]; if (!it) return;
+    inp.value = (it.main + ", " + it.rest).trim(); lastQ = inp.value; close();
+    patient = { lat: it.lat, lng: it.lng, label: inp.value }; refresh(true);
+  }
+  inp.addEventListener("input", () => {
+    clearTimeout(timer); const q = inp.value.trim();
+    if (q.length < 3) { seq++; items = []; close(); return; }
+    timer = setTimeout(() => fetchSug(q), 300);
+  });
+  inp.addEventListener("keydown", e => {
+    if (ul.hidden || !items.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); on = (on + 1) % items.length; paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); on = (on - 1 + items.length) % items.length; paint(); }
+    else if (e.key === "Enter" && on >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pick(on); }
+    else if (e.key === "Escape") close();
+  }, true);
+  ul.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(+li.dataset.i); } });
+  inp.addEventListener("blur", () => setTimeout(close, 120));
+}
+function resetAll() {
+  F.gender = ""; F.mode = "any"; F.subs.clear(); F.langs.clear(); F.unk = false; F.doc = null; F.radius = 15;
+  $("#radius").value = "15"; $("#kmlabel").hidden = false; $("#unk").checked = false; $("#addr").value = ""; lastQ = ""; patient = null;
+  PK.clear(); document.querySelectorAll("input[data-pk]").forEach(i => i.checked = false); $("#tray").hidden = true;
+  SUB.render(); LANG.render(); DOCQ.render(); $("#subhint").textContent = ""; $("#langhint").textContent = ""; $("#dochint").textContent = "Leave blank to search by location and filters.";
+  syncSegs(); refresh(); map.setView(CONFIG.defaultCentre, CONFIG.defaultZoom); writeUrl();
+}
+function syncSegs() {
+  $("#gender").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === F.gender));
+  $("#mode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === F.mode));
+}
+
+/* --------------- URL state (shareable link, no address stored) ------ */
+function writeUrl() {
+  const p = new URLSearchParams();
+  if (F.gender) p.set("g", F.gender);
+  if (F.mode !== "any") p.set("m", F.mode);
+  if (F.subs.size) p.set("s", [...F.subs].join("|"));
+  if (F.langs.size) p.set("l", [...F.langs].join("|"));
+  if (F.radius !== 15) p.set("r", F.radius);
+  if (F.unk) p.set("u", "1");
+  try { history.replaceState(null, "", p.toString() ? "?" + p : location.pathname); } catch (e) { /* not allowed on file:// – ignore */ }
+}
+function readUrl() {
+  const p = new URLSearchParams(location.search);
+  F.gender = p.get("g") || ""; F.mode = p.get("m") || "any";
+  (p.get("s") || "").split("|").filter(Boolean).forEach(x => F.subs.add(x));
+  (p.get("l") || "").split("|").filter(Boolean).forEach(x => F.langs.add(x));
+  F.unk = p.get("u") === "1"; $("#unk").checked = F.unk;
+  if (p.get("r") !== null) { F.radius = +p.get("r"); $("#radius").value = String(F.radius); $("#kmlabel").hidden = !F.radius; }
+  SUB.render(); LANG.render();
+  syncSegs();
+}
+
+/* ----------------------------- geocode ----------------------------- */
+async function search() {
+  const q = $("#addr").value.trim(); lastQ = q;
+  if (!q) { if (F.doc || F.subs.size || F.langs.size) { refresh(true); return; } return setStatus("Please enter a suburb, postcode or address.", true); }
+  $("#go").disabled = true; setStatus("Locating…");
+  try {
+    const b = CONFIG.geocodeBox;
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=au" +
+      `&viewbox=${b[0]},${b[3]},${b[2]},${b[1]}&bounded=1&q=${encodeURIComponent(q)}`;
+    const hits = await (await fetch(url, { headers: { "Accept-Language": "en-AU" } })).json();
+    if (!hits.length) { setStatus(`Couldn't find "${q}" in ${DATA.state}. Try a suburb and postcode.`, true); return; }
+    patient = { lat: +hits[0].lat, lng: +hits[0].lon, label: hits[0].display_name.split(",").slice(0, 3).join(",") };
+    refresh(true);
+  } catch (e) {
+    setStatus("Location lookup failed – check your connection and try again.", true);
+  } finally { $("#go").disabled = false; }
+}
+
+/* ------------------------- filter + render ------------------------- */
+function matches(d) {
+  const unprofiled = !!d.needs_review;           // newly added from the web, details not yet recorded
+  if (F.gender && d.gender !== F.gender && !(F.unk && d.gender === null)) return false;
+  if (F.subs.size && !(F.unk && d.subspecialties.length === 0)) {
+    const have = new Set(d.subspecialties);
+    const sel = [...F.subs];
+    if (F.mode === "all" ? !sel.every(s => have.has(s)) : !sel.some(s => have.has(s))) return false;
+  }
+  if (F.langs.size && !(F.unk && unprofiled) && !langOk(d, F.langs)) return false;
+  return true;
+}
+
+function compute() {
+  const clinicById = Object.fromEntries(DATA.clinics.map(c => [c.id, c]));
+  const groups = {};
+  (F.doc ? DATA.doctors.filter(d => d.id === F.doc) : DATA.doctors.filter(matches)).forEach(d => d.sites.forEach(s => {
+    const c = clinicById[s.clinic];
+    (groups[c.id] ||= { clinic: c, doctors: [] }).doctors.push({ d, unconfirmed: s.unconfirmed, phone: s.phone });
+  }));
+  let list = Object.values(groups).map(g => ({ ...g, km: patient ? haversine(patient.lat, patient.lng, g.clinic.lat, g.clinic.lng) : null }));
+  if (F.radius && patient && !F.doc) list = list.filter(g => g.km <= F.radius);
+  return list.sort((a, b) => patient ? a.km - b.km : a.clinic.name.localeCompare(b.clinic.name));
+}
+
+function refresh(fit) {
+  if (!patient && !F.doc && !F.subs.size && !F.langs.size) { markerLayer.clearLayers(); if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; } $("#results").replaceChildren(); setStatus(""); return; }
+  const list = compute();
+  drawMap(list, fit);
+  drawList(list);
+  const n = list.reduce((a, g) => a + g.doctors.length, 0);
+  const dd = F.doc && DATA.doctors.find(d => d.id === F.doc);
+  setStatus(dd ? `${dd.name} – ${list.length} location${list.length === 1 ? "" : "s"}${patient ? " (nearest first)" : ""}` : list.length
+    ? `${n} doctor${n === 1 ? "" : "s"} at ${list.length} location${list.length === 1 ? "" : "s"}${patient ? ` near ${patient.label}` : " across Victoria"}`
+    : "No matches. Try a larger distance or fewer filters.");
+}
+
+function drawMap(list, fit) {
+  markerLayer.clearLayers(); markers = {};
+  if (radiusCircle) map.removeLayer(radiusCircle);
+  if (patient) L.marker([patient.lat, patient.lng], {
+    icon: L.divIcon({ className: "", html: "<div class='pin me'>★</div>", iconSize: [28, 28], iconAnchor: [14, 14] }),
+    zIndexOffset: 1000
+  }).bindTooltip("Patient").addTo(markerLayer);
+  if (F.radius && patient && !F.doc) radiusCircle = L.circle([patient.lat, patient.lng], { radius: F.radius * 1000, color: "#0b7a75", weight: 1, fillOpacity: .05, interactive: false }).addTo(map);
+  // practices at the same address get side-by-side (or ring-shaped) pins so none is hidden under another
+  const stack = {}; list.forEach(g => (stack[g.clinic.lat.toFixed(4) + "," + g.clinic.lng.toFixed(4)] ||= []).push(g));
+  const offs = new Map();
+  Object.values(stack).forEach(arr => { const n = arr.length;
+    arr.forEach((g, k) => { if (n === 1) return offs.set(g, [0, 0]);
+      if (n <= 4) return offs.set(g, [(k - (n - 1) / 2) * 30, 0]);
+      const R = Math.max(26, n * 30 / (2 * Math.PI)), a = -Math.PI / 2 + k * 2 * Math.PI / n; offs.set(g, [Math.cos(a) * R, Math.sin(a) * R]); }); });
+  list.forEach((g, i) => {
+    const [dx, dy] = offs.get(g) || [0, 0];
+    const m = L.marker([g.clinic.lat, g.clinic.lng], {
+      icon: L.divIcon({ className: "", html: `<div class='pin'>${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14 - dx, 14 - dy] })
+    }).bindPopup(popupHtml(g, i), { maxWidth: 300 }).addTo(markerLayer);
+    m.on("click", () => highlight(g.clinic.id, false));
+    markers[g.clinic.id] = m;
+  });
+  if (fit !== false && !patient) {
+    const b = L.latLngBounds(list.map(g => [g.clinic.lat, g.clinic.lng]));
+    if (b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 15 });
+  } else if (fit !== false) {
+    const pts = [[patient.lat, patient.lng], ...list.map(g => [g.clinic.lat, g.clinic.lng])];
+    // keep the patient's address as the centre of the view
+    const r = Math.max(...pts.map(p => haversine(patient.lat, patient.lng, p[0], p[1])), 2);
+    const bounds = L.latLng(patient.lat, patient.lng).toBounds(Math.min(r, (F.doc ? 0 : F.radius) || r) * 2000 + 800);
+    map.fitBounds(bounds, { padding: [30, 30] });
+  }
+}
+
+function popupHtml(g, i) {
+  const c = g.clinic;
+  return `<strong>${i + 1}. ${esc(c.name)}</strong><br>${esc(c.suburb || "")}<br>` +
+    (g.km == null ? "" : `<em>${g.km.toFixed(1)} km</em><br>`) +
+    g.doctors.map(x => esc(x.d.name)).join(", ") +
+    (c.phone ? `<br>📞 ${esc(c.phone)}` : "");
+}
+
+function drawList(list) {
+  const box = $("#results");
+  box.innerHTML = cardsHtml(list.map(g => ({ c: g.clinic, km: g.km, docs: g.doctors.map(x => ({ d: x.d, u: x.unconfirmed, p: x.phone })) })), { F, lab: labelFor, act: null, sig: JSON.stringify([F.gender, F.mode, [...F.subs], [...F.langs], F.radius, F.unk, F.doc, patient && [patient.lat, patient.lng]]) });
+  box.querySelectorAll(".card").forEach(card => card.addEventListener("click", (e) => { if (!e.target.closest("a,label,input,button")) highlight(card.dataset.id, true); }));
+}
+function labelFor(key) {
+  for (const g of DATA.subspecialty_groups) for (const i of g.items) if (i.key === key) return i.label;
+  return key;
+}
+function highlight(id, pan) {
+  revealCard(id);
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("active", c.dataset.id === id));
+  const m = markers[id];
+  if (pan && m) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 13)); m.openPopup(); }
+  if (!pan) document.querySelector(`.card[data-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+function setStatus(t, err) { const s = $("#status"); s.textContent = t; s.classList.toggle("err", !!err); }
+
+init();
+</script>
+</body>
+</html>
