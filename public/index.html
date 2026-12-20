@@ -259,7 +259,7 @@ function cardsHtml(list, ctx){
   if (ctx.sig !== _sig) { _sig = ctx.sig; _shown = PAGE; }
   const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const {F, lab, act} = ctx;
-  const sub = c => c.suburb || ((c.address||"").match(/([A-Za-z' .-]+?)\s*,?\s*(?:VIC|Vic|Victoria)\b/)||[])[1] || "";
+  const sub = c => c.suburb || ((c.address||"").match(/([A-Za-z' .-]+?)\s*,?\s*(?:VIC|TAS|NSW|QLD|SA|WA|ACT|NT|Vic|Victoria|Tasmania)\b/)||[])[1] || "";
   const tel = p => "tel:" + String(p).replace(/[^\d+]/g,"");
   const stale = d => !d || (Date.now() - new Date(d).getTime()) > 365*864e5;
   const chk = d => d ? new Date(d).toLocaleDateString("en-AU",{month:"short",year:"numeric"}) : "";
@@ -579,8 +579,8 @@ function initHandout(DATA, emailCfg){
  * ------------------------------------------------------------------ */
 const CONFIG = {
   dataUrl: "data/data.json",
-  // Search is biased towards this box (west, south, east, north) – Victoria
-  geocodeBox: [140.9, -39.3, 150.1, -33.9],
+  // Search is biased towards this box (west, south, east, north) – Victoria and Tasmania
+  geocodeBox: [140.9, -43.8, 150.1, -33.9],
   feedbackEmail: "corrections@gnat.33mail.com",   // e.g. "corrections@yourdomain.com" – "Suggest a correction" opens the user's email program addressed here
   suggestKey: "bd1c34b01afa4c268a50912159ce5a29",       // Geoapify API key (free tier) – switches on address suggestions as you type; restrict the key to your site address in the Geoapify dashboard
   emailEndpoint: "",   // URL of your deployed email service (see README, server/send-email.mjs). Blank = "Email to patient" opens the user's mail app
@@ -690,7 +690,7 @@ function initAddressSuggest() {
       const j = await (await fetch(url)).json();
       if (my !== seq) return;                              // a newer keystroke superseded this one
       const seen = new Set();
-      items = (j.results || []).filter(p => p.country_code === "au" && /victoria/i.test(p.state || "")).map(p => {
+      items = (j.results || []).filter(p => p.country_code === "au" && (DATA.states || [DATA.state]).some(n => (p.state || "").toLowerCase() === n.toLowerCase())).map(p => {
         const main = p.housenumber && p.street ? p.housenumber + " " + p.street : (p.street || p.suburb || p.city || p.name || "");
         const sub = p.suburb || p.district || p.city || "";
         const city = p.city && p.city !== sub ? p.city : "";
@@ -804,7 +804,7 @@ function refresh(fit) {
   const n = list.reduce((a, g) => a + g.doctors.length, 0);
   const dd = F.doc && DATA.doctors.find(d => d.id === F.doc);
   setStatus(dd ? `${dd.name} – ${list.length} location${list.length === 1 ? "" : "s"}${patient ? " (nearest first)" : ""}` : list.length
-    ? `${n} doctor${n === 1 ? "" : "s"} at ${list.length} location${list.length === 1 ? "" : "s"}${patient ? ` near ${patient.label}` : " across Victoria"}`
+    ? `${n} doctor${n === 1 ? "" : "s"} at ${list.length} location${list.length === 1 ? "" : "s"}${patient ? ` near ${patient.label}` : ` across ${DATA.state}`}`
     : "No matches. Try a larger distance or fewer filters.");
 }
 
