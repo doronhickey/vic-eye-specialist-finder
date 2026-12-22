@@ -260,11 +260,11 @@ function cardsHtml(list, ctx){
   const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const {F, lab, act} = ctx;
   const sub = c => c.suburb || ((c.address||"").match(/([A-Za-z' .-]+?)\s*,?\s*(?:VIC|TAS|NSW|QLD|SA|WA|ACT|NT|Vic|Victoria|Tasmania)\b/)||[])[1] || "";
-  const tel = p => "tel:" + String(p).replace(/[^\d+]/g,"");
+  const tel = (p, c) => { const d = String(p).replace(/[^\d+]/g,""); return "tel:" + (c && c.country === "NZ" && d[0] === "0" ? "+64" + d.slice(1) : d); };   // number shown as typed; dial link adds +64 for NZ clinics
   const stale = d => !d || (Date.now() - new Date(d).getTime()) > 365*864e5;
   const chk = d => d ? new Date(d).toLocaleDateString("en-AU",{month:"short",year:"numeric"}) : "";
   return list.map((g,i) => { const c = g.c;
-    const links = [c.phone ? `<a href="${esc(tel(c.phone))}">📞 ${esc(c.phone)}</a>` : "", c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">Website</a>` : "",
+    const links = [c.phone ? `<a href="${esc(tel(c.phone, c))}">📞 ${esc(c.phone)}</a>` : "", c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">Website</a>` : "",
       `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>`].filter(Boolean).join("");
     const more = [`<div>${esc(c.address)}</div>`, c.hours ? `<div>Hours: ${esc(c.hours)}</div>` : "",
       stale(c.verified) ? `<div class="note">${c.verified ? "Details last checked " + chk(c.verified) + " – may be out of date" : "Details not yet checked with the practice"}</div>` : "",
@@ -276,7 +276,7 @@ function cardsHtml(list, ctx){
       const detail = [d.role ? `<div><b>Role:</b> ${esc(d.role)}</div>` : "", d.subspecialties.length ? `<div><b>Interests:</b> ${d.subspecialties.map(s=>esc(lab(s))).join(", ")}</div>` : `<div class="note">Sub-specialties not yet recorded</div>`,
         d.languages.length ? `<div><b>Also speaks:</b> ${d.languages.map(esc).join(", ")}</div>` : "", p ? `<div><b>Direct phone:</b> ${esc(p)}</div>` : "",
         u ? `<div class="note">Not confirmed which location – check with the practice</div>` : ""].join("");
-      return `<div class="doc exp"><div class="dr"><label class="pk"><input type="checkbox" data-pk="${d.id}|${c.id}"${PK.has(d.id+"|"+c.id)?" checked":""} aria-label="Add ${esc(d.name)} to patient handout" title="Add to patient handout"><b>${esc(d.name)}</b>${d.role?`<span class="rl" title="${esc(d.role)}">· ${esc(d.role.split(" (")[0])}</span>`:""}</label>${warn}<span class="hits">${hits}</span>${p && p!==c.phone ? `<a class="dp" href="${esc(tel(p))}">📞 ${esc(p)}</a>` : ""}<button type="button" class="tg" data-tg aria-expanded="false" aria-label="More about ${esc(d.name)}">▾</button></div><div class="more" hidden>${detail}</div></div>`; }).join("");
+      return `<div class="doc exp"><div class="dr"><label class="pk"><input type="checkbox" data-pk="${d.id}|${c.id}"${PK.has(d.id+"|"+c.id)?" checked":""} aria-label="Add ${esc(d.name)} to patient handout" title="Add to patient handout"><b>${esc(d.name)}</b>${d.role?`<span class="rl" title="${esc(d.role)}">· ${esc(d.role.split(" (")[0])}</span>`:""}</label>${warn}<span class="hits">${hits}</span>${p && p!==c.phone ? `<a class="dp" href="${esc(tel(p, c))}">📞 ${esc(p)}</a>` : ""}<button type="button" class="tg" data-tg aria-expanded="false" aria-label="More about ${esc(d.name)}">▾</button></div><div class="more" hidden>${detail}</div></div>`; }).join("");
     return `<div class="card${act===c.id?" act":""}${i>=_shown?" xtra":""}" data-id="${c.id}"${i>=_shown?" hidden":""}><div class="exp"><div class="ch"><span class="n">${i+1}</span><span class="cn">${esc(c.name)}</span><span class="d">${g.km==null?"":g.km.toFixed(1)+" km"}</span></div>
       <div class="cl"><span class="sb">${esc(sub(c))}</span>${links}<button type="button" class="tg" data-tg aria-expanded="false" aria-label="Practice details">Details ▾</button></div><div class="more" hidden>${more}</div></div>${docs}</div>`;
   }).join("") + (list.length > _shown ? `<button type="button" id="showmore" class="showmore">Show ${Math.min(PAGE, list.length - _shown)} more practices (${list.length - _shown} remaining)</button>` : "");
@@ -495,10 +495,11 @@ function initHandout(DATA, emailCfg){
   const D = Object.fromEntries(DATA.doctors.map(d => [d.id, d])), C = Object.fromEntries(DATA.clinics.map(c => [c.id, c]));
   const L = {}; DATA.subspecialty_groups.forEach(g => g.items.forEach(i => L[i.key] = i.label));
   const items = () => [...PK.keys()].map(k => { const [d,c]=k.split("|"); return {d:D[d], c:C[c], s:((D[d]||{}).sites||[]).find(x=>x.clinic===c)||{}}; }).filter(x => x.d && x.c);
+  const allNZ = () => { const it = items(); return it.length > 0 && it.every(x => x.c.country === "NZ"); };
   const phoneOf = (c,s) => (s && s.phone) || c.phone;
   const abs = u => new URL(u, location.href).href;
   const dir = c => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(c.address);
-  const tel = p => "tel:" + String(p).replace(/[^\d+]/g,"");
+  const tel = (p, c) => { const d = String(p).replace(/[^\d+]/g,""); return "tel:" + (c && c.country === "NZ" && d[0] === "0" ? "+64" + d.slice(1) : d); };   // number shown as typed; dial link adds +64 for NZ clinics
   function tray(){ const n=PK.size; $("#tray").hidden=!n; $("#traycount").textContent = n + (n===1?" doctor":" doctors") + " selected"; }
   document.addEventListener("change", e => { const i=e.target.closest("input[data-pk]"); if(!i) return; i.checked ? PK.set(i.dataset.pk,true) : PK.delete(i.dataset.pk); tray(); });
   $("#trayclear").onclick = () => { PK.clear(); document.querySelectorAll("input[data-pk]").forEach(i => i.checked=false); tray(); };
@@ -516,7 +517,7 @@ function initHandout(DATA, emailCfg){
         ${interests?`<div style="color:#5b6675">Special interests: ${esc(interests)}</div>`:""}
         ${d.languages.length?`<div style="color:#5b6675">Also speaks: ${esc(d.languages.join(", "))}</div>`:""}
         <div style="margin-top:6px"><b>${esc(c.name)}</b><br>${esc(c.address)}</div>
-        ${phoneOf(c,s)?`<div>Phone: <a href="${tel(phoneOf(c,s))}" style="color:#0b7a75">${esc(phoneOf(c,s))}</a></div>`:""}
+        ${phoneOf(c,s)?`<div>Phone: <a href="${tel(phoneOf(c,s), c)}" style="color:#0b7a75">${esc(phoneOf(c,s))}</a></div>`:""}
         ${c.website?`<div>Website: <a href="${esc(c.website)}" style="color:#0b7a75">${esc(c.website.replace(/^https?:\/\//,"").replace(/\/$/,""))}</a></div>`:""}
         ${c.hours?`<div>Hours: ${esc(c.hours)}</div>`:""}
         <div><a href="${esc(dir(c))}" style="color:#0b7a75">Get directions</a></div></td></tr>`; }).join("");
@@ -524,14 +525,14 @@ function initHandout(DATA, emailCfg){
       <h1 style="font-size:22px;margin:0 0 6px;color:#0b7a75">Eye specialist options for you</h1>
       ${note?`<p style="font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(note)}</p>`:""}
       <table style="width:100%;border-collapse:collapse">${rows}</table>
-      <p style="font-size:12px;color:#5b6675;line-height:1.5;margin-top:14px">Please phone the practice to confirm availability, fees and what to bring. A GP or optometrist referral is usually needed to claim a Medicare rebate. Details were compiled from practice websites and may have changed.${from?`<br>Provided by: ${esc(from)}`:""} · ${new Date().toLocaleDateString("en-AU")}</p></div>`;
+      <p style="font-size:12px;color:#5b6675;line-height:1.5;margin-top:14px">Please phone the practice to confirm availability, fees and what to bring. ${allNZ()?"A referral from a GP or optometrist is usually needed.":"A GP or optometrist referral is usually needed to claim a Medicare rebate."} Details were compiled from practice websites and may have changed.${from?`<br>Provided by: ${esc(from)}`:""} · ${new Date().toLocaleDateString("en-AU")}</p></div>`;
   }
   function text(){
     const note=$("#honote").value.trim(), from=$("#hofrom").value.trim();
     return ["Hello,","",note,note?"":null,"Here are the eye specialist options we discussed:",""].filter(x=>x!==null).join("\n") +
       items().map(({d,c,s},i) => [`${i+1}. ${d.name}${d.role?" ("+d.role+")":""}`, d.subspecialties.length?`   Special interests: ${d.subspecialties.map(s=>L[s]||s).slice(0,8).join(", ")}`:"", d.languages.length?`   Also speaks: ${d.languages.join(", ")}`:"",
         `   Practice: ${c.name}`, `   Address: ${c.address}`, phoneOf(c,s)?`   Phone: ${phoneOf(c,s)}`:"", c.website?`   Website: ${c.website}`:"", c.hours?`   Hours: ${c.hours}`:"", `   Directions: ${dir(c)}`].filter(Boolean).join("\n")).join("\n\n") +
-      "\n\nPlease phone the practice to confirm availability, fees and what to bring. A referral is usually needed to claim a Medicare rebate." + (from?`\n\n${from}`:"");
+      "\n\nPlease phone the practice to confirm availability, fees and what to bring. " + (allNZ() ? "A referral from a GP or optometrist is usually needed." : "A referral is usually needed to claim a Medicare rebate.") + (from?`\n\n${from}`:"");
   }
   const msg = t => { $("#homsg").textContent = t; };
   const refresh = () => { $("#hosheet").innerHTML = sheet($("#hophoto").checked); msg(""); };
@@ -579,8 +580,9 @@ function initHandout(DATA, emailCfg){
  * ------------------------------------------------------------------ */
 const CONFIG = {
   dataUrl: "data/data.json",
-  // Search is biased towards this box (west, south, east, north) – Victoria and Tasmania
-  geocodeBox: [140.9, -43.8, 150.1, -33.9],
+  // Search is biased towards this box (west, south, east, north) – mainland Australia and Tasmania (east edge widened for QLD/NSW)
+  geocodeBox: [112.9, -43.8, 154.0, -10.5],
+  geocodeBoxNZ: [165.9, -47.6, 179.0, -34.0],   // New Zealand search box (used only when the data holds NZ clinics)
   feedbackEmail: "corrections@gnat.33mail.com",   // e.g. "corrections@yourdomain.com" – "Suggest a correction" opens the user's email program addressed here
   suggestKey: "bd1c34b01afa4c268a50912159ce5a29",       // Geoapify API key (free tier) – switches on address suggestions as you type; restrict the key to your site address in the Geoapify dashboard
   emailEndpoint: "",   // URL of your deployed email service (see README, server/send-email.mjs). Blank = "Email to patient" opens the user's mail app
@@ -686,11 +688,11 @@ function initAddressSuggest() {
     const my = ++seq;
     try {
       const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&lang=en&limit=10&format=json` +
-        `&filter=countrycode:au&bias=proximity:144.96,-37.81&apiKey=${encodeURIComponent(key)}`;
+        `&filter=countrycode:au,nz&bias=proximity:144.96,-37.81&apiKey=${encodeURIComponent(key)}`;
       const j = await (await fetch(url)).json();
       if (my !== seq) return;                              // a newer keystroke superseded this one
       const seen = new Set();
-      items = (j.results || []).filter(p => p.country_code === "au" && (DATA.states || [DATA.state]).some(n => (p.state || "").toLowerCase() === n.toLowerCase())).map(p => {
+      items = (j.results || []).filter(p => (p.country_code === "nz" && (DATA.states || []).includes("New Zealand")) || (p.country_code === "au" && (DATA.states || [DATA.state]).some(n => (p.state || "").toLowerCase() === n.toLowerCase()))).map(p => {
         const main = p.housenumber && p.street ? p.housenumber + " " + p.street : (p.street || p.suburb || p.city || p.name || "");
         const sub = p.suburb || p.district || p.city || "";
         const city = p.city && p.city !== sub ? p.city : "";
@@ -760,9 +762,16 @@ async function search() {
   $("#go").disabled = true; setStatus("Locating…");
   try {
     const b = CONFIG.geocodeBox;
-    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=au" +
-      `&viewbox=${b[0]},${b[3]},${b[2]},${b[1]}&bounded=1&q=${encodeURIComponent(q)}`;
-    const hits = await (await fetch(url, { headers: { "Accept-Language": "en-AU" } })).json();
+    const ask = (cc, bx) => fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=" + cc +
+      `&viewbox=${bx[0]},${bx[3]},${bx[2]},${bx[1]}&bounded=1&q=${encodeURIComponent(q)}`, { headers: { "Accept-Language": "en-AU" } }).then(r => r.json());
+    const nzOn = (DATA.states || []).includes("New Zealand");
+    const [au, nz] = await Promise.all([ask("au", b), nzOn ? ask("nz", CONFIG.geocodeBoxNZ).catch(() => []) : []]);
+    // Australia first (as before); NZ only if nothing matches in Australia, the text says NZ, or the NZ place is clearly the better-known one (e.g. Queenstown)
+    let hits = au;
+    if (nz.length) {
+      const saysNZ = /\b(nz|new zealand)\b/i.test(q), saysAU = /\b(vic|victoria|nsw|qld|queensland|tas|tasmania|act|nt|australia)\b/i.test(q);
+      if (!au.length || saysNZ || (!saysAU && (+nz[0].importance || 0) > (+au[0].importance || 0))) hits = nz;
+    }
     if (!hits.length) { setStatus(`Couldn't find "${q}" in ${DATA.state}. Try a suburb and postcode.`, true); return; }
     patient = { lat: +hits[0].lat, lng: +hits[0].lon, label: hits[0].display_name.split(",").slice(0, 3).join(",") };
     refresh(true);
